@@ -157,12 +157,14 @@ namespace TqkLibrary.Proxy.ProxyServers
 
         async Task _EstablishStreamConnectionAsync(Uri uri)
         {
-            IProxySource proxySource = await _proxyServerHandler!.GetProxySourceAsync(uri, userInfo!, _cancellationToken);
-            using IConnectSource connectSource = await proxySource.GetConnectSourceAsync(_tunnelId);
-
+            IConnectSource? connectSource = null;
             Stream session_stream;
             try
             {
+                // Inside the try: an outbound that cannot be built (VPN not dialled yet, wireproxy
+                // not up) is a failure the client should be told about, like a refused connect.
+                IProxySource proxySource = await _proxyServerHandler!.GetProxySourceAsync(uri, userInfo!, _cancellationToken);
+                connectSource = await proxySource.GetConnectSourceAsync(_tunnelId);
                 await connectSource.ConnectAsync(uri, _cancellationToken);
                 session_stream = await connectSource.GetStreamAsync();
             }
@@ -172,10 +174,12 @@ namespace TqkLibrary.Proxy.ProxyServers
                 // wrong. Dropping the connection instead left it waiting on a socket that simply
                 // ended — indistinguishable from the proxy itself being broken.
                 _logger?.LogInformation(ex, "connecting upstream to {Uri} failed", uri);
+                connectSource?.Dispose();
                 await _WriteReplyConnectionRequestAsync(StatusFor(ex));
                 return;
             }
 
+            using (connectSource)
             using (session_stream)
             {
                 //send response to client

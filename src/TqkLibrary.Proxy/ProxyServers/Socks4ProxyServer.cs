@@ -146,14 +146,15 @@ namespace TqkLibrary.Proxy.ProxyServers
                 }
             }
 
-            IProxySource proxySource = await _proxyServerHandler!.GetProxySourceAsync(uri, userInfo!, _cancellationToken);
-
             Uri uri_connect = new Uri($"http://{target_ip}:{socks4_Request.DSTPORT}");
-            using IConnectSource connectSource = await proxySource.GetConnectSourceAsync(_tunnelId);
-
+            IConnectSource? connectSource = null;
             Stream session_stream;
             try
             {
+                // Inside the try: an outbound that cannot be built (VPN not dialled yet, wireproxy
+                // not up) is a failure the client should be told about, like a refused connect.
+                IProxySource proxySource = await _proxyServerHandler!.GetProxySourceAsync(uri, userInfo!, _cancellationToken);
+                connectSource = await proxySource.GetConnectSourceAsync(_tunnelId);
                 await connectSource.ConnectAsync(uri_connect, _cancellationToken);
                 session_stream = await connectSource.GetStreamAsync();
             }
@@ -163,10 +164,12 @@ namespace TqkLibrary.Proxy.ProxyServers
                 // was left holding a connection that simply ended, which it cannot tell apart from
                 // the proxy being broken.
                 _logger?.LogInformation(ex, "connecting upstream to {Uri} failed", uri_connect);
+                connectSource?.Dispose();
                 await _WriteReplyAsync(Socks4_REP.RequestRejectedOrFailed);
                 return;
             }
 
+            using (connectSource)
             using (session_stream)
             {
                 //send response to client

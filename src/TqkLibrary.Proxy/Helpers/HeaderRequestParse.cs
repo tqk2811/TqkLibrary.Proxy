@@ -65,7 +65,7 @@ namespace TqkLibrary.Proxy.Helpers
             NameValueCollection nameValueCollection = new NameValueCollection();
             foreach (var line in lines
                 .Skip(1)
-                .Select(x => x.Split(':'))
+                .Select(x => x.Split(new[] { ':' }, 2))
                 .Where(x => x.Length == 2))
             {
                 nameValueCollection.Add(line[0].Trim().ToLower(), line[1].Trim());

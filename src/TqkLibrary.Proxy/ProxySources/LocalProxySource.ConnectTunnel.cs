@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Net.Sockets;
+using TqkLibrary.Proxy.Exceptions;
 using TqkLibrary.Proxy.Interfaces;
 using TqkLibrary.Proxy.StreamHelpers;
 
@@ -77,6 +78,10 @@ namespace TqkLibrary.Proxy.ProxySources
                                 var order = _proxySource.IsPrioritizeIpv4.Value ? ips.OrderBy(x => x.AddressFamily) : ips.OrderByDescending(x => x.AddressFamily);
                                 ips = order.ToArray();
                             }
+                            // A host with only AAAA records and AllowIpv6 = false leaves nothing to dial;
+                            // ConnectAsync of an empty array would throw a bare ArgumentException.
+                            if (ips.Length == 0)
+                                throw new InitConnectSourceFailedException($"No usable address for '{address.Host}' (AllowIpv6 = {_proxySource.AllowIpv6})");
                             await _tcpClient.ConnectAsync(
                                    ips,
                                    address.Port

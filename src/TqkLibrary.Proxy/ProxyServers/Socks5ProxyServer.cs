@@ -77,6 +77,16 @@ namespace TqkLibrary.Proxy.ProxyServers
 
             //-------------------Client greeting-------------------//
             Socks5_Greeting socks5_Greeting = await _clientStream!.Read_Socks5_Greeting_Async(_cancellationToken);
+            // A VER other than 5 is not SOCKS5 and RFC 1928 has no reply for it: close.
+            if (socks5_Greeting.VER != 0x05)
+                return false;
+            // NMETHODS = 0 offers nothing to choose from: "no acceptable methods", then close.
+            if (!socks5_Greeting.Auths.Any())
+            {
+                await _clientStream!.WriteAsync(new Socks5_GreetingResponse(Socks5_Auth.Reject).GetByteArray(), _cancellationToken);
+                await _clientStream!.FlushAsync(_cancellationToken);
+                return false;
+            }
             userInfo!.Socks5Authentication = new Socks5Authentication(socks5_Greeting.Auths);
             //-------------------Server choice-------------------//
             Socks5_Auth choice = Socks5_Auth.Reject;
@@ -110,7 +120,23 @@ namespace TqkLibrary.Proxy.ProxyServers
 
         async Task _ClientConnectionRequestAsync()
         {
-            Socks5_Request socks5_Request = await _clientStream!.Read_Socks5_Request_Async(_cancellationToken);
+            Socks5_Request socks5_Request;
+            try
+            {
+                socks5_Request = await _clientStream!.Read_Socks5_Request_Async(_cancellationToken);
+            }
+            catch (InvalidDataException ex)
+            {
+                // Unknown ATYP or an empty domain name: no address to act on.
+                _logger?.LogInformation(ex, "malformed SOCKS5 request");
+                await _WriteReplyConnectionRequestAsync(Socks5_STATUS.AddressTypeNotSupported);
+                return;
+            }
+            if (socks5_Request.VER != 0x05)
+            {
+                await _WriteReplyConnectionRequestAsync(Socks5_STATUS.CommandNotSupportedOrProtocolError);
+                return;
+            }
             if (await _proxyServerHandler!.IsAcceptDomainAsync(socks5_Request.Uri, userInfo!, _cancellationToken))
             {
                 switch (socks5_Request.CMD)

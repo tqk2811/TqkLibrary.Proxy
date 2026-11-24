@@ -87,13 +87,15 @@ namespace TqkLibrary.Proxy.Helpers
                 case Socks5_ATYP.DomainName:
                     {
                         byte b = await stream.ReadByteAsync(cancellationToken);
+                        // RFC 1928 gives a domain name at least one octet; 0 is not an address.
+                        if (b == 0) throw new InvalidDataException("SOCKS5 domain name has length 0");
                         byte[] buffer = await stream.ReadBytesAsync(b, cancellationToken);
                         socks5_DSTADDR.Domain = Encoding.ASCII.GetString(buffer);
                         break;
                     }
 
                 default:
-                    throw new InvalidDataException();
+                    throw new InvalidDataException($"Unknown SOCKS5 ATYP 0x{(byte)socks5_DSTADDR.ATYP:X2}");
             }
 
             return socks5_DSTADDR;

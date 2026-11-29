@@ -190,3 +190,96 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vị trí: `src/TqkLibrary.Proxy/Authentications/ProxyCredential.cs:10`, `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:98`
 - Vì sao: để handler quyết định chấp nhận hay không, và luôn trả status đúng giao thức.
 - Ngày ghi: 2026-11-30
+
+## Đợt rà sâu 2026-11-30
+
+### [Cao] File config WireGuard (có `PrivateKey`) trên Linux/macOS tạo với quyền umask rồi mới `chmod`
+
+- Vấn đề: chú thích nói "elsewhere the file is created with 0600 and only then filled in", nhưng code dùng `new FileStream(path, FileMode.CreateNew, ...)` (quyền theo umask, thường 0644 trong `/tmp` dùng chung), ghi xong `PrivateKey` rồi mới chạy `chmod 600 {path}`; path không được quote (TMPDIR có dấu cách làm `chmod` hỏng) và mọi lỗi `chmod` bị `catch { }` nuốt, nên file có thể ở lại 0644 suốt đời runner.
+- Vị trí: `src/TqkLibrary.Proxy.Vpn.WireProxyCli/WireProxyProcessRunner.cs:525`, `src/TqkLibrary.Proxy.Vpn.WireProxyCli/WireProxyProcessRunner.cs:532`
+- Vì sao: user khác trên máy đọc được private key WireGuard (cùng loại với mục mật khẩu SSH ở đợt trước nhưng là file khác). Sửa: .NET 7+ dùng `FileStreamOptions.UnixCreateMode = UserRead|UserWrite`, hoặc tạo thư mục riêng 0700 trước khi ghi; dùng `ArgumentList` cho `chmod` và ném lỗi nếu không hạ được quyền.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] Half-close về phía client là no-op vì stream client luôn là `PreReadStream`, tunnel treo khi đích đóng trước
+
+- Vấn đề: `ProxyServer` luôn bọc stream client trong `PreReadStream` rồi đưa vào các server; `StreamTransferHelper.HalfClose` chỉ biết `NetworkStream` hoặc `IHalfClosableStream`, mà `PreReadStream` không phải cả hai, và không server nào gọi `ShutdownSendWith`. Khi đích gửi FIN (vd response close-delimited, server đóng sau `close_notify`), chiều đích→client kết thúc nhưng client không nhận FIN, chiều client→đích vẫn chờ đọc, tunnel và slot treo tới khi client tự đóng.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServer.cs:219`, `src/TqkLibrary.Proxy/StreamHelpers/StreamTransferHelper.cs:146`, `src/TqkLibrary.Proxy/StreamHelpers/StreamTransferHelper.cs:156`
+- Vì sao: nguyên nhân cụ thể của một phần E6.7. Sửa: cho `PreReadStream` cài `IHalfClosableStream` (chuyển xuống base stream, cuối cùng là `Socket.Shutdown(Send)`), hoặc server truyền `ShutdownSendWith` với socket của `TcpClient`.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] Bộ lọc loopback mặc định của `BaseProxyServerHandler` vượt được dễ dàng
+
+- Vấn đề: chỉ chặn `localhost`, chuỗi bắt đầu bằng `127.0.0.1` và `[::1]`. Lọt qua: `127.0.0.2`..`127.255.255.255`, `0.0.0.0` (nối tới máy local), `[::ffff:127.0.0.1]`, `localhost.`, mọi tên miền trỏ về 127.x (vd `localtest.me`); SOCKS4a còn resolve tên rồi nối tới IP mà không lọc lại IP.
+- Vị trí: `src/TqkLibrary.Proxy/Handlers/BaseProxyServerHandler.cs:47`, `src/TqkLibrary.Proxy/Handlers/BaseProxyServerHandler.cs:54`, `src/TqkLibrary.Proxy/ProxyServers/Socks4ProxyServer.cs:121`
+- Vì sao: người dùng tin handler mặc định chặn truy cập dịch vụ nội bộ của máy proxy. Sửa: parse `IPAddress`, dùng `IPAddress.IsLoopback` (sau `MapToIPv4` nếu là mapped) và chặn `Any`; với tên miền thì kiểm sau khi resolve, hoặc ghi rõ trong doc là không chặn.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] `ProxyCredential.Equals` so sánh bằng hash code của chuỗi `"{UserName}|{Password}"`
+
+- Vấn đề: `Equals` trả `GetHashCode() == other.GetHashCode()`, nên (a) user `a` + pass `b|c` bằng user `a|b` + pass `c` (chuỗi ghép trùng), (b) hai credential khác nhau trùng hash 32 bit cũng bằng nhau.
+- Vị trí: `src/TqkLibrary.Proxy/Authentications/ProxyCredential.cs:25`, `src/TqkLibrary.Proxy/Authentications/ProxyCredential.cs:37`
+- Vì sao: handler của người dùng so credential bằng `Equals` sẽ chấp nhận sai mật khẩu. Sửa: so `UserName` và `Password` từng trường (Ordinal, password so constant-time); `GetHashCode` dùng `HashCode.Combine`.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] Trả 403 nhưng không đọc bỏ body request, body bị hiểu là request kế tiếp
+
+- Vấn đề: nhánh `IsAcceptDomainAsync == false` ghi 403 rồi lặp tiếp nếu keep-alive, nhưng không đọc `ContentLength` byte body như nhánh 407; body của POST/PUT bị đọc như dòng request mới (lỗi parse, hoặc request do body tự soạn được xử lý như request thật).
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:119`
+- Vì sao: lệch khung message trên kết nối keep-alive. Sửa: đọc bỏ body (hoặc đóng kết nối) trước khi gửi 403.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] Một lỗi nhận datagram ở egress làm sập cả phiên UDP ASSOCIATE
+
+- Vấn đề: `_UdpTargetToClientPumpAsync` `return` ở mọi exception của `egress.ReceiveAsync`, và `WhenAny` đóng luôn phiên. Lỗi xảy ra trong dùng bình thường: (1) `LocalProxySource.UdpTunnel` trên Windows nhận ICMP port unreachable thì lần `ReceiveAsync` sau ném `SocketException` ConnectionReset (không tắt `SIO_UDP_CONNRESET`); (2) `Socks5ProxySource.UdpTunnel.ReceiveAsync` gọi `Socks5_UdpDatagram.Parse` không bắt, một datagram dị dạng/FRAG≠0 từ relay ném ra ngoài.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:389`, `src/TqkLibrary.Proxy/ProxySources/LocalProxySource.UdpTunnel.cs:74`, `src/TqkLibrary.Proxy/ProxySources/Socks5ProxySource.UdpTunnel.cs:105`
+- Vì sao: gửi một gói tới cổng UDP đóng (thường gặp với DNS/QUIC) là mất toàn bộ association. Sửa: `IOControl(-1744830452, new byte[4], null)` trên Windows cho socket UDP; bỏ qua (log) datagram hỏng và `SocketException` ConnectionReset rồi lặp tiếp.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] `ReverseConnectSource.ConnectAsync` chờ data channel vô hạn
+
+- Vấn đề: sau khi gửi `OpenConnect`, `await pending.DataStreamTcs.Task` không có timeout; token truyền vào từ server SOCKS/HTTP là token sống cả đời `ProxyServer`. Client reverse không trả lời (bản cũ, handler treo, data channel bị firewall chặn) thì kết nối của người dùng treo mãi và pending không được dọn. `ReverseUdpAssociateSource.GetStreamAsync` cũng vậy.
+- Vị trí: `src/TqkLibrary.Proxy.Reverse/Server/ReverseConnectSource.cs:23`, `src/TqkLibrary.Proxy.Reverse/Server/ReverseUdpAssociateSource.cs:79`
+- Vì sao: rò kết nối/slot không giới hạn. Sửa: thêm `ReverseServerOptions.OpenTunnelTimeout`, link vào token trong `CreatePending`.
+- Ngày ghi: 2026-11-30
+
+### [Thấp] Reverse client: BIND rò socket `inbound` khi mở data channel thất bại, `accept` không timeout
+
+- Vấn đề: nếu `OpenDataChannelAsync` hoặc gửi `BindAccepted` ném, nhánh `catch` chỉ gửi `TunnelError`, `inbound` không được dispose; `accept(ct)` dùng token cả phiên nên listener chờ vô hạn khi không ai nối tới (khác mục rò listener khi gửi `BindReady` lỗi đã có ở D7).
+- Vị trí: `src/TqkLibrary.Proxy.Reverse/Client/ReverseClient.cs:191`, `src/TqkLibrary.Proxy.Reverse/Client/ReverseClient.cs:199`
+- Vì sao: rò socket. Sửa: giữ `inbound`/`data` ngoài `try` và dispose trong `catch`; thêm timeout cho accept.
+- Ngày ghi: 2026-11-30
+
+### [Thấp] Username/password SOCKS5 mã hoá ASCII, lệch với HTTP Basic (UTF-8)
+
+- Vấn đề: `Socks5_UsernamePassword` dùng `Encoding.ASCII` cả khi đọc lẫn ghi; ký tự ngoài ASCII thành `?`, nên client gửi sai mật khẩu tới upstream và server so sai, trong khi `HttpProxyServer` giải Basic bằng UTF-8. Kiểm độ dài cũng tính trên byte ASCII.
+- Vị trí: `src/TqkLibrary.Proxy/Helpers/Socks5_UsernamePassword.cs:16`, `src/TqkLibrary.Proxy/Helpers/Socks5_UsernamePassword.cs:40`
+- Vì sao: credential có dấu không dùng được qua SOCKS5. Sửa: dùng UTF-8 (thông lệ curl/Chrome), kiểm độ dài theo byte UTF-8.
+- Ngày ghi: 2026-11-30
+
+### [Thấp] SshCli: `User`/`Host` bắt đầu bằng `-` bị ssh hiểu là option
+
+- Vấn đề: đích ssh được thêm dạng `{User}@{Host}` mà không có `--` và không kiểm ký tự đầu; `User = "-oProxyCommand=..."` thành option `-o` của ssh, chạy lệnh tuỳ ý.
+- Vị trí: `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:66`, `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:81`
+- Vì sao: nguy hiểm khi cấu hình SSH đến từ nguồn không tin cậy (profile nhập vào). Sửa: từ chối `User`/`Host` bắt đầu bằng `-` hoặc chứa khoảng trắng/ký tự điều khiển, thêm `--` trước đích.
+- Ngày ghi: 2026-11-30
+
+### [Thấp] Header `Host` tự sinh khi request không có `Host` bỏ mất port
+
+- Vấn đề: `Host: {Uri.Host}` không kèm port khác mặc định, nên origin chạy cổng không chuẩn nhận sai `Host` (vhost sai).
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:155`
+- Vì sao: chỉ chạm request HTTP/1.0 không có `Host`. Sửa: dùng `Uri.Authority`.
+- Ngày ghi: 2026-11-30
+
+### [Thấp] `GetFreeTcpPort` của WireProxy lấy port rồi nhả, race với tiến trình khác
+
+- Vấn đề: mở `TcpListener` port 0, đọc port, `Stop()` rồi mới đưa port cho wireproxy; giữa hai bước tiến trình khác (hoặc runner khác chạy song song) có thể chiếm port, wireproxy bind lỗi hoặc app nối nhầm vào listener khác trên loopback.
+- Vị trí: `src/TqkLibrary.Proxy.Vpn.WireProxyCli/WireProxyProcessRunner.cs:220`, `src/TqkLibrary.Proxy.Vpn.WireProxyCli/WireProxyProcessRunner.cs:565`
+- Vì sao: lỗi khởi động ngắt quãng. Sửa: thử lại khi wireproxy báo bind lỗi; luôn bật Socks5 user/pass ngẫu nhiên để không dùng nhầm listener lạ.
+- Ngày ghi: 2026-11-30
+
+### [Thấp] `LocalProxySource.BindTunnel.GetStreamAsync` bỏ qua `cancellationToken`
+
+- Vấn đề: chỉ chờ theo `BindListenTimeout`; huỷ kết nối hoặc dừng server không làm `GetStreamAsync` trả về sớm.
+- Vị trí: `src/TqkLibrary.Proxy/ProxySources/LocalProxySource.BindTunnel.cs:56`
+- Vì sao: shutdown chậm tới hết `BindListenTimeout`. Sửa: `CreateLinkedTokenSource(cancellationToken)` rồi `CancelAfter(BindListenTimeout)`.
+- Ngày ghi: 2026-11-30

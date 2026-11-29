@@ -110,3 +110,83 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
   - Proxy lib: `TestProxy` = 6 test đánh internet thật, 0 test in-memory cho codec Socks4/5/HTTP; `TestProxy.Local` cần SSH/WG thật với mật khẩu hard-code (`OpenSshProxySourceTest.cs`; nên lấy từ env như `TESTPROXY_HTTPBIN`); Reverse 0 test dù chạy trên `Stream` (một duplex pipe + `StreamControlChannel` là đủ). E6.5 handshake static trên `Stream` mở đường test codec.
 - **Vị trí:** xem từng gạch.
 - **Ngày ghi:** 2026-09-08 (kiểm lại 2026-09-11).
+
+## Đợt rà soát 2026-11-30
+
+### [Cao] UDP ASSOCIATE bỏ qua bộ lọc đích `IsAcceptDomainAsync`
+
+- Vấn đề: `IsAcceptDomainAsync` chỉ được gọi với `socks5_Request.Uri` của lệnh; với UDP ASSOCIATE đó là địa chỉ client tự khai, không phải đích. Sau đó pump gửi từng datagram tới bất kỳ `dgram.IPAddress`/`dgram.Domain` nào client yêu cầu mà không kiểm tra lại handler.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:114`, `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:336`, `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:363`
+- Vì sao: handler chặn domain/IP (vd mạng nội bộ) bị vượt hoàn toàn qua UDP; cần gọi handler cho từng đích (có cache) trước khi `egress.SendAsync`.
+- Ngày ghi: 2026-11-30
+
+### [Cao] Mật khẩu SSH ghi ra file tạm có quyền đọc mặc định trước khi `chmod`
+
+- Vấn đề: `CreatePasswordFile` ghi mật khẩu dạng rõ vào `Path.GetTempPath()` bằng `File.WriteAllText` (quyền theo umask, thường 644 trên Linux, `/tmp` dùng chung), rồi mới gọi `chmod 600`; lỗi `chmod` bị nuốt bởi `catch { }` nên file có thể nằm nguyên ở 644. Process bị kill thì `Dispose` không chạy, file còn lại trên đĩa.
+- Vị trí: `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:253`, `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:257`, `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:262`
+- Vì sao: user khác trên máy đọc được mật khẩu. Nên tạo file với quyền 600 ngay từ đầu (`File.Create` + `UnixFileMode` trên .NET 7+, hoặc thư mục riêng 700), hoặc truyền mật khẩu qua pipe/stdin.
+- Liên quan: D7 (mục Vừa SshCli), mục này bổ sung chi tiết quyền file.
+- Ngày ghi: 2026-11-30
+
+### [Cao] `HttpProxyServer` log toàn bộ header ở mức Information, gồm cả `Proxy-Authorization`
+
+- Vấn đề: header client (có `Proxy-Authorization: Basic <base64 user:pass>`, `Cookie`, `Authorization`) và header gửi đi/nhận về được log nguyên văn bằng `LogInformation`.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:63`, `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:164`, `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:187`
+- Vì sao: credential proxy và session của người dùng lọt vào log production. Cần che header nhạy cảm và hạ xuống Debug/Trace.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] Phản hồi 403/503/407 keep-alive không có `Content-Length`
+
+- Vấn đề: `_WriteResponse` chỉ thêm `Content-Length` khi có body, nhưng vẫn gửi `Proxy-Connection: keep-alive`. Theo RFC 7230 response không có độ dài thì client đọc body tới khi đóng kết nối, nên client treo chờ trên kết nối đang được giữ mở.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:261`, `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:297`
+- Vì sao: luôn gửi `Content-Length: 0` khi không có body.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] Basic auth từ chối mật khẩu chứa dấu `:`
+
+- Vấn đề: `parameter.Split(':')` rồi đòi đúng 2 phần; RFC 7617 chỉ tách ở dấu `:` đầu tiên, mật khẩu được phép chứa `:`.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:75`
+- Vì sao: dùng `Split(new[] { ':' }, 2)`. Ngoài ra `Proxy-Authenticate: Basic Scheme='Data'` ở dòng 257 không đúng cú pháp (`Basic realm="..."`).
+- Ngày ghi: 2026-11-30
+
+### [Vừa] Body request dạng `Transfer-Encoding: chunked` từ client không được chuyển tiếp
+
+- Vấn đề: `_HttpTransfer` chỉ chuyển `ContentLength` byte body; request chunked có `ContentLength` = 0 nên body nằm lại trong stream client, bị hiểu là request kế tiếp, còn upstream chờ body mãi.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:177`
+- Vì sao: dùng lại `TransferChunkedAsync` (đã có cho response) cho request chunked.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] SOCKS5 BIND không dispose stream đích
+
+- Vấn đề: `target_stream` từ `GetStreamAsync` không nằm trong `using` (phần thiếu reply thứ hai đã có ở D6).
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:447`, `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:449`
+- Vì sao: stream đích rò nếu `IBindSource.Dispose` không tự đóng nó.
+- Ngày ghi: 2026-11-30
+
+### [Vừa] `ProxyServer.Dispose` gọi lại sẽ ném, finalizer chạm object managed
+
+- Vấn đề: `_ShutdownCurrentConnection(false)` dispose CTS mà không thay mới; lần `Dispose` thứ hai gọi `Cancel()` trên CTS đã dispose và ném `ObjectDisposedException`, connection đang chạy đọc `_CancellationToken` cũng ném. Finalizer `~ProxyServer` gọi `StopListen`/`Cancel` trên object managed từ finalizer thread.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServer.cs:109`, `src/TqkLibrary.Proxy/ProxyServer.cs:118`, `src/TqkLibrary.Proxy/ProxyServer.cs:154`
+- Vì sao: thêm cờ `_disposed`, bỏ finalizer (không có tài nguyên unmanaged trực tiếp).
+- Ngày ghi: 2026-11-30
+
+### [Thấp] Setter `ReceiveTimeout`/`SendTimeout` kiểm tra giá trị cũ thay vì `value`
+
+- Vấn đề: điều kiện `if (_ReceiveTimeout < 0)` / `if (_SendTimeout < 0)` xét field cũ nên giá trị âm vẫn được nhận; exception dùng `IndexOutOfRangeException` thay vì `ArgumentOutOfRangeException`.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServer.cs:53`, `src/TqkLibrary.Proxy/ProxyServer.cs:64`
+- Vì sao: validate sai, lỗi chỉ lộ khi gán vào `TcpClient`.
+- Ngày ghi: 2026-11-30
+
+### [Thấp] Vòng accept quay liên tục khi lỗi lặp lại
+
+- Vấn đề: `catch (Exception)` trong `_MainLoopListen` chỉ log rồi lặp ngay; lỗi bền (vd hết file descriptor) làm vòng lặp chiếm CPU và ngập log Critical.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServer.cs:189`
+- Vì sao: thêm delay ngắn/backoff sau lỗi.
+- Ngày ghi: 2026-11-30
+
+### [Thấp] `ProxyCredential` không chấp nhận mật khẩu rỗng, SOCKS5 user/pass rỗng làm rớt kết nối
+
+- Vấn đề: constructor ném `ArgumentNullException` khi password rỗng/khoảng trắng; ở luồng RFC 1929 điều này xảy ra trước khi gửi status, client nhận kết nối bị cắt thay vì reply 0x01.
+- Vị trí: `src/TqkLibrary.Proxy/Authentications/ProxyCredential.cs:10`, `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:98`
+- Vì sao: để handler quyết định chấp nhận hay không, và luôn trả status đúng giao thức.
+- Ngày ghi: 2026-11-30

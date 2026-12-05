@@ -254,16 +254,12 @@ namespace TqkLibrary.Proxy.SshCli
         {
             var path = Path.Combine(Path.GetTempPath(), $"tqk-sshcli-pw-{Guid.NewGuid():N}");
             // sshpass expects the password followed by a newline; askpass reads until newline.
-            File.WriteAllText(path, password + "\n");
-            try
-            {
-                if (!isWindows)
-                {
-                    var chmod = Process.Start(new ProcessStartInfo("chmod", $"600 {path}") { UseShellExecute = false, CreateNoWindow = true });
-                    chmod?.WaitForExit(2000);
-                }
-            }
-            catch { }
+            // Off Windows the shared /tmp is readable by other users, so the file is created 0600
+            // from the start instead of written under umask and narrowed afterwards.
+            if (isWindows)
+                File.WriteAllText(path, password + "\n");
+            else
+                UnixPrivateFile.Write(path, password + "\n");
             return path;
         }
 

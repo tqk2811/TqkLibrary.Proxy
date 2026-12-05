@@ -113,12 +113,12 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 
 ## Đợt rà soát 2026-11-30
 
-### [Cao] Mật khẩu SSH ghi ra file tạm có quyền đọc mặc định trước khi `chmod`
+### [Vừa] File mật khẩu SSH còn lại trên đĩa khi process bị kill
 
-- Vấn đề: `CreatePasswordFile` ghi mật khẩu dạng rõ vào `Path.GetTempPath()` bằng `File.WriteAllText` (quyền theo umask, thường 644 trên Linux, `/tmp` dùng chung), rồi mới gọi `chmod 600`; lỗi `chmod` bị nuốt bởi `catch { }` nên file có thể nằm nguyên ở 644. Process bị kill thì `Dispose` không chạy, file còn lại trên đĩa.
-- Vị trí: `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:253`, `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:257`, `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:262`
-- Vì sao: user khác trên máy đọc được mật khẩu. Nên tạo file với quyền 600 ngay từ đầu (`File.Create` + `UnixFileMode` trên .NET 7+, hoặc thư mục riêng 700), hoặc truyền mật khẩu qua pipe/stdin.
-- Liên quan: D7 (mục Vừa SshCli), mục này bổ sung chi tiết quyền file.
+- Vấn đề: `CreatePasswordFile` nay tạo file 0600 ngay từ đầu (phần quyền đã sửa), nhưng file chỉ bị xoá trong `Dispose`; process bị kill thì file mật khẩu dạng rõ nằm lại trong thư mục tạm, không có bước dọn file mồ côi như WireProxy.
+- Vị trí: `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:253`, `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:276`
+- Vì sao: mật khẩu tồn tại lâu trên đĩa. Sửa: dọn file `tqk-sshcli-pw-*` cũ khi khởi động, hoặc truyền mật khẩu qua pipe/stdin.
+- Liên quan: D7 (mục Vừa SshCli).
 - Ngày ghi: 2026-11-30
 
 ### [Cao] `HttpProxyServer` log toàn bộ header ở mức Information, gồm cả `Proxy-Authorization`

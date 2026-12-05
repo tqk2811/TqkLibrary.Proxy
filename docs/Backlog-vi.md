@@ -118,13 +118,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Liên quan: D7 (mục Vừa SshCli).
 - Ngày ghi: 2026-11-30
 
-### [Thấp] `ProxyCredential` không chấp nhận mật khẩu rỗng, SOCKS5 user/pass rỗng làm rớt kết nối
-
-- Vấn đề: constructor ném `ArgumentNullException` khi password rỗng/khoảng trắng; ở luồng RFC 1929 điều này xảy ra trước khi gửi status, client nhận kết nối bị cắt thay vì reply 0x01.
-- Vị trí: `src/TqkLibrary.Proxy/Authentications/ProxyCredential.cs:10`, `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:98`
-- Vì sao: để handler quyết định chấp nhận hay không, và luôn trả status đúng giao thức.
-- Ngày ghi: 2026-11-30
-
 ## Đợt rà sâu 2026-11-30
 
 ### [Vừa] Half-close về phía client là no-op vì stream client luôn là `PreReadStream`, tunnel treo khi đích đóng trước
@@ -139,13 +132,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vấn đề: chỉ chặn `localhost`, chuỗi bắt đầu bằng `127.0.0.1` và `[::1]`. Lọt qua: `127.0.0.2`..`127.255.255.255`, `0.0.0.0` (nối tới máy local), `[::ffff:127.0.0.1]`, `localhost.`, mọi tên miền trỏ về 127.x (vd `localtest.me`); SOCKS4a còn resolve tên rồi nối tới IP mà không lọc lại IP.
 - Vị trí: `src/TqkLibrary.Proxy/Handlers/BaseProxyServerHandler.cs:47`, `src/TqkLibrary.Proxy/Handlers/BaseProxyServerHandler.cs:54`, `src/TqkLibrary.Proxy/ProxyServers/Socks4ProxyServer.cs:121`
 - Vì sao: người dùng tin handler mặc định chặn truy cập dịch vụ nội bộ của máy proxy. Sửa: parse `IPAddress`, dùng `IPAddress.IsLoopback` (sau `MapToIPv4` nếu là mapped) và chặn `Any`; với tên miền thì kiểm sau khi resolve, hoặc ghi rõ trong doc là không chặn.
-- Ngày ghi: 2026-11-30
-
-### [Vừa] `ProxyCredential.Equals` so sánh bằng hash code của chuỗi `"{UserName}|{Password}"`
-
-- Vấn đề: `Equals` trả `GetHashCode() == other.GetHashCode()`, nên (a) user `a` + pass `b|c` bằng user `a|b` + pass `c` (chuỗi ghép trùng), (b) hai credential khác nhau trùng hash 32 bit cũng bằng nhau.
-- Vị trí: `src/TqkLibrary.Proxy/Authentications/ProxyCredential.cs:25`, `src/TqkLibrary.Proxy/Authentications/ProxyCredential.cs:37`
-- Vì sao: handler của người dùng so credential bằng `Equals` sẽ chấp nhận sai mật khẩu. Sửa: so `UserName` và `Password` từng trường (Ordinal, password so constant-time); `GetHashCode` dùng `HashCode.Combine`.
 - Ngày ghi: 2026-11-30
 
 ### [Vừa] Một lỗi nhận datagram ở egress làm sập cả phiên UDP ASSOCIATE

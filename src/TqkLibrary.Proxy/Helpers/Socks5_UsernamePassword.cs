@@ -12,7 +12,7 @@ namespace TqkLibrary.Proxy.Helpers
         public Socks5_UsernamePassword(string userName, string password)
         {
             if (string.IsNullOrWhiteSpace(userName)) throw new ArgumentNullException(nameof(userName));
-            if (string.IsNullOrWhiteSpace(password)) throw new ArgumentNullException(nameof(password));
+            if (password is null) throw new ArgumentNullException(nameof(password)); // empty is allowed (PLEN 0)
             if (Encoding.ASCII.GetBytes(userName).Length > 255) throw new InvalidDataException($"{nameof(userName)} too long");
             if (Encoding.ASCII.GetBytes(password).Length > 255) throw new InvalidDataException($"{nameof(password)} too long");
             UserName = userName;

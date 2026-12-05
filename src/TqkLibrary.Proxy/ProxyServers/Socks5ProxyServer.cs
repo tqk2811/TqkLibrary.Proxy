@@ -95,9 +95,14 @@ namespace TqkLibrary.Proxy.ProxyServers
             if (choice == Socks5_Auth.UsernamePassword)
             {
                 Socks5_UsernamePassword credPacket = await _clientStream!.Read_Socks5_UsernamePassword_Async(_cancellationToken);
-                userInfo!.ProxyCredential = new ProxyCredential(credPacket.UserName, credPacket.Password);
-
-                bool credOk = await _proxyServerHandler!.IsAcceptUserAsync(userInfo, _cancellationToken);
+                // An empty user name cannot make a ProxyCredential; it is refused with status 0x01
+                // like a wrong password, instead of the constructor's exception dropping the connection.
+                bool credOk = false;
+                if (!string.IsNullOrWhiteSpace(credPacket.UserName))
+                {
+                    userInfo!.ProxyCredential = new ProxyCredential(credPacket.UserName, credPacket.Password ?? string.Empty);
+                    credOk = await _proxyServerHandler!.IsAcceptUserAsync(userInfo, _cancellationToken);
+                }
                 byte status = credOk ? (byte)0x00 : (byte)0x01;
                 Socks5_UsernamePasswordResponse credResponse = new Socks5_UsernamePasswordResponse(status);
                 await _clientStream!.WriteAsync(credResponse.GetByteArray(), _cancellationToken);

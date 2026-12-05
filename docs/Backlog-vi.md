@@ -113,13 +113,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 
 ## Đợt rà soát 2026-11-30
 
-### [Cao] UDP ASSOCIATE bỏ qua bộ lọc đích `IsAcceptDomainAsync`
-
-- Vấn đề: `IsAcceptDomainAsync` chỉ được gọi với `socks5_Request.Uri` của lệnh; với UDP ASSOCIATE đó là địa chỉ client tự khai, không phải đích. Sau đó pump gửi từng datagram tới bất kỳ `dgram.IPAddress`/`dgram.Domain` nào client yêu cầu mà không kiểm tra lại handler.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:114`, `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:336`, `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:363`
-- Vì sao: handler chặn domain/IP (vd mạng nội bộ) bị vượt hoàn toàn qua UDP; cần gọi handler cho từng đích (có cache) trước khi `egress.SendAsync`.
-- Ngày ghi: 2026-11-30
-
 ### [Cao] Mật khẩu SSH ghi ra file tạm có quyền đọc mặc định trước khi `chmod`
 
 - Vấn đề: `CreatePasswordFile` ghi mật khẩu dạng rõ vào `Path.GetTempPath()` bằng `File.WriteAllText` (quyền theo umask, thường 644 trên Linux, `/tmp` dùng chung), rồi mới gọi `chmod 600`; lỗi `chmod` bị nuốt bởi `catch { }` nên file có thể nằm nguyên ở 644. Process bị kill thì `Dispose` không chạy, file còn lại trên đĩa.

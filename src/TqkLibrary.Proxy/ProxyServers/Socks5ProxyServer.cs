@@ -294,6 +294,7 @@ namespace TqkLibrary.Proxy.ProxyServers
             ClientEndpointBox lockedClient,
             CancellationToken ct)
         {
+            Dictionary<string, bool> acceptCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             while (!ct.IsCancellationRequested)
             {
                 UdpReceiveResult result;
@@ -333,6 +334,18 @@ namespace TqkLibrary.Proxy.ProxyServers
                 try { dgram = Socks5_UdpDatagram.Parse(result.Buffer); }
                 catch (Exception ex) { _logger?.LogWarning(ex, "drop malformed SOCKS5 UDP datagram"); continue; }
 
+                // The UDP ASSOCIATE request only names the client's own endpoint, so the handler's
+                // destination filter has to run per datagram target, or UDP bypasses it entirely.
+                bool accepted;
+                try { accepted = await _IsUdpDestinationAcceptedAsync(dgram, acceptCache, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) { _logger?.LogDebug(ex, "destination filter failed for {Host}:{Port}", dgram.Domain ?? dgram.IPAddress?.ToString(), dgram.Port); continue; }
+                if (!accepted)
+                {
+                    _logger?.LogDebug("drop datagram to rejected destination {Host}:{Port}", dgram.Domain ?? dgram.IPAddress?.ToString(), dgram.Port);
+                    continue;
+                }
+
                 // Resolve destination — domain → DNS (best-effort, per-datagram, no cache).
                 IPAddress destAddr;
                 if (dgram.IPAddress is not null)
@@ -368,6 +381,36 @@ namespace TqkLibrary.Proxy.ProxyServers
                     _logger?.LogDebug(ex, "egress send failed dst={Dst}:{Port}", destAddr, dgram.Port);
                 }
             }
+        }
+
+        const int _udpAcceptCacheLimit = 1024;
+
+        // Ask the handler about one datagram destination, built the same way as a CONNECT target
+        // (domain → http://, IP literal → tcp://). The answer is cached per session; the cache is
+        // simply dropped when full so a client spraying destinations cannot grow it without bound.
+        async Task<bool> _IsUdpDestinationAcceptedAsync(Socks5_UdpDatagram dgram, Dictionary<string, bool> cache, CancellationToken ct)
+        {
+            string host;
+            string scheme;
+            if (dgram.IPAddress is not null)
+            {
+                scheme = "tcp";
+                host = dgram.IPAddress.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{dgram.IPAddress}]" : dgram.IPAddress.ToString();
+            }
+            else
+            {
+                scheme = "http";
+                host = dgram.Domain!;
+            }
+            string key = $"{scheme}://{host}:{dgram.Port}";
+            if (cache.TryGetValue(key, out bool cached))
+                return cached;
+
+            bool accepted = await _proxyServerHandler!.IsAcceptDomainAsync(new Uri(key), userInfo!, ct).ConfigureAwait(false);
+            if (cache.Count >= _udpAcceptCacheLimit)
+                cache.Clear();
+            cache[key] = accepted;
+            return accepted;
         }
 
         // Real target → client. Wrap reply with SOCKS5 UDP header and send to the locked client endpoint.

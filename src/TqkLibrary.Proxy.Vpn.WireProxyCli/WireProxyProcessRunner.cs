@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using TqkLibrary.Proxy.Internal;
 using TqkLibrary.Proxy.Vpn.WireProxyCli.Exceptions;
 
 namespace TqkLibrary.Proxy.Vpn.WireProxyCli

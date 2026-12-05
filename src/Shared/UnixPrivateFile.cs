@@ -3,10 +3,11 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-namespace TqkLibrary.Proxy.SshCli
+namespace TqkLibrary.Proxy.Internal
 {
-    // An identical copy lives in TqkLibrary.Proxy.Vpn.WireProxyCli; the two packages share no
-    // internal assembly, so it is duplicated rather than made public API of TqkLibrary.Proxy.
+    // Shared source: linked into TqkLibrary.Proxy.SshCli and TqkLibrary.Proxy.Vpn.WireProxyCli via
+    // <Compile Include="..\Shared\UnixPrivateFile.cs" Link=...>, so each package compiles its own
+    // internal copy without adding public API to TqkLibrary.Proxy.
     /// <summary>
     /// Creates a new file on Linux/macOS that is 0600 from the moment it exists, so a secret
     /// written into it is never readable by other users, not even for an instant.

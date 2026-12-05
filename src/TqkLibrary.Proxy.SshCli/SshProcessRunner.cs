@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using TqkLibrary.Proxy.Internal;
 using TqkLibrary.Proxy.SshCli.Exceptions;
 
 namespace TqkLibrary.Proxy.SshCli

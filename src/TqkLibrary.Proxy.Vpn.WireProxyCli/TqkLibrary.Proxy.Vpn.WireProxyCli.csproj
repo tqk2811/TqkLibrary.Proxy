@@ -10,4 +10,8 @@
 		<ProjectReference Include="..\TqkLibrary.Proxy\TqkLibrary.Proxy.csproj" />
 	</ItemGroup>
 
+	<ItemGroup>
+		<Compile Include="..\Shared\UnixPrivateFile.cs" Link="UnixPrivateFile.cs" />
+	</ItemGroup>
+
 </Project>

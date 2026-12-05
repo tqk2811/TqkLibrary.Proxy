@@ -80,16 +80,18 @@ namespace TqkLibrary.Proxy.ProxyServers
                     else throw new InvalidOperationException($"ProxyAuthorization Parameter is wrong data '{parameter}'");
                 }
 
+                // Before the 407 branch's `continue`: the loop condition reads it, and a first request
+                // answered with 407 used to end the connection although the 407 said keep-alive.
+                client_isKeepAlive = _client_HeaderParse.IsKeepAlive;
+
                 //Check Proxy-Authorization
                 if (!await proxyServerHandler.IsAcceptUserAsync(userInfo, cancellationToken))
                 {
                     //must read content if post,...
-                    await _clientStream.ReadBytesAsync(_client_HeaderParse.ContentLength, _cancellationToken);
+                    await _DiscardRequestBodyAsync();
                     should_continue = await _WriteResponse407();
                     continue;
                 }
-
-                client_isKeepAlive = _client_HeaderParse.IsKeepAlive;
 
                 if (await proxyServerHandler.IsAcceptDomainAsync(_client_HeaderParse.Uri, userInfo, cancellationToken))
                 {
@@ -116,6 +118,8 @@ namespace TqkLibrary.Proxy.ProxyServers
                 }
                 else
                 {
+                    // The body has to go before the next request is read, or it is parsed as one.
+                    await _DiscardRequestBodyAsync();
                     await _WriteResponse(403, "Forbidden", true);
                     should_continue = client_isKeepAlive;
                 }
@@ -123,6 +127,14 @@ namespace TqkLibrary.Proxy.ProxyServers
             while (client_isKeepAlive && should_continue);
         }
 
+
+        async Task _DiscardRequestBodyAsync()
+        {
+            if (_client_HeaderLines!.IsChunked())
+                await _clientStream!.TransferChunkedAsync(Stream.Null, _cancellationToken);
+            else
+                await _clientStream!.ReadBytesAsync(_client_HeaderParse!.ContentLength, _cancellationToken);
+        }
 
         async Task<bool> _HttpsTransfer(Stream source_stream, IUserInfo userInfo)
         {
@@ -312,9 +324,14 @@ namespace TqkLibrary.Proxy.ProxyServers
 
         async Task<bool> _WriteResponse(IEnumerable<string> headers, byte[]? body = null)
         {
-            if (body is not null && !headers.Any(x => x.StartsWith("content-length:", StringComparison.InvariantCulture)))
+            // Every answer the proxy writes itself gets a length, also an empty one: without it a
+            // keep-alive client reads the body until the connection closes, which it never does.
+            // The exception is the 2xx that opens a CONNECT tunnel, which must not carry one.
+            bool isTunnelEstablished = "CONNECT".Equals(_client_HeaderParse?.Method, StringComparison.OrdinalIgnoreCase)
+                && (headers.FirstOrDefault()?.StartsWith("HTTP/1.1 2", StringComparison.Ordinal) ?? false);
+            if (!isTunnelEstablished && !headers.Any(x => x.StartsWith("content-length:", StringComparison.OrdinalIgnoreCase)))
             {
-                headers = headers.Append($"Content-Length: {body.Length}");
+                headers = headers.Append($"Content-Length: {body?.Length ?? 0}");
             }
 
             await _clientStream!.WriteHeadersAsync(headers, _cancellationToken);

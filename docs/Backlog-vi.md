@@ -38,7 +38,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
   - **Vừa**, `GetProxySourceAsync`/`GetConnectSourceAsync` vẫn nằm ngoài `try` ([Socks5ProxyServer.cs:160-161](../src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs#L160-L161), [Socks4ProxyServer.cs:149-152](../src/TqkLibrary.Proxy/ProxyServers/Socks4ProxyServer.cs#L149-L152)): outbound không dựng được (wireproxy chưa lên, VPN chưa quay số) vẫn là "connection tự đứt không lời giải thích". Kéo hai lời gọi vào `try`; thêm test cho nhánh SOCKS4.
   - **Vừa**, BIND thiếu reply thứ hai cả hai phía: `Socks5ProxyServer`, `Socks4ProxyServer` và `Socks5ProxySource.BindTunnel`. ProxyDivert không dùng BIND ở đường nào và không có cách kiểm thật ngoài tự viết cả hai đầu nên chưa làm; cần sửa đồng bộ cả ba.
   - **Vừa**, `PreReadAsync` đọc tới khi một lượt không thêm byte ([PreReadStream.cs](../src/TqkLibrary.Proxy/StreamHelpers/PreReadStream.cs), `PreReadAsync` dòng 17, `PreReadLineAsync` dòng 53): peer gửi vài byte không CRLF rồi im thì `PreReadLineAsync` chờ vô hạn; `tcpClient.ReceiveTimeout` ([ProxyServer.cs:208](../src/TqkLibrary.Proxy/ProxyServer.cs#L208)) không áp cho `ReadAsync`, nên slowloris giữ slot. Cần timeout riêng cho giai đoạn nhận diện giao thức. Nhánh SOCKS không chạm (nhận diện bằng 1 byte).
-  - **Thấp**, `client_isKeepAlive` gán sau `continue` của nhánh 407: [HttpProxyServer.cs:84-92](../src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs#L84-L92).
   - **Thấp**, input SOCKS5 dị dạng ném exception thay vì reply (NMETHODS=0, domain length=0, VER không kiểm): [Socks5ProxyServer.cs](../src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs), [Socks5_DSTADDR.cs](../src/TqkLibrary.Proxy/Helpers/Socks5_DSTADDR.cs).
 - **Vị trí:** xem từng gạch.
 - **Ngày ghi:** 2026-09-08 (kiểm lại 2026-09-11 và 2026-10-09).
@@ -120,13 +119,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Liên quan: D7 (mục Vừa SshCli).
 - Ngày ghi: 2026-11-30
 
-### [Vừa] Phản hồi 403/503/407 keep-alive không có `Content-Length`
-
-- Vấn đề: `_WriteResponse` chỉ thêm `Content-Length` khi có body, nhưng vẫn gửi `Proxy-Connection: keep-alive`. Theo RFC 7230 response không có độ dài thì client đọc body tới khi đóng kết nối, nên client treo chờ trên kết nối đang được giữ mở.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:261`, `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:297`
-- Vì sao: luôn gửi `Content-Length: 0` khi không có body.
-- Ngày ghi: 2026-11-30
-
 ### [Vừa] Body request dạng `Transfer-Encoding: chunked` từ client không được chuyển tiếp
 
 - Vấn đề: `_HttpTransfer` chỉ chuyển `ContentLength` byte body; request chunked có `ContentLength` = 0 nên body nằm lại trong stream client, bị hiểu là request kế tiếp, còn upstream chờ body mãi.
@@ -169,13 +161,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vấn đề: `Equals` trả `GetHashCode() == other.GetHashCode()`, nên (a) user `a` + pass `b|c` bằng user `a|b` + pass `c` (chuỗi ghép trùng), (b) hai credential khác nhau trùng hash 32 bit cũng bằng nhau.
 - Vị trí: `src/TqkLibrary.Proxy/Authentications/ProxyCredential.cs:25`, `src/TqkLibrary.Proxy/Authentications/ProxyCredential.cs:37`
 - Vì sao: handler của người dùng so credential bằng `Equals` sẽ chấp nhận sai mật khẩu. Sửa: so `UserName` và `Password` từng trường (Ordinal, password so constant-time); `GetHashCode` dùng `HashCode.Combine`.
-- Ngày ghi: 2026-11-30
-
-### [Vừa] Trả 403 nhưng không đọc bỏ body request, body bị hiểu là request kế tiếp
-
-- Vấn đề: nhánh `IsAcceptDomainAsync == false` ghi 403 rồi lặp tiếp nếu keep-alive, nhưng không đọc `ContentLength` byte body như nhánh 407; body của POST/PUT bị đọc như dòng request mới (lỗi parse, hoặc request do body tự soạn được xử lý như request thật).
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:119`
-- Vì sao: lệch khung message trên kết nối keep-alive. Sửa: đọc bỏ body (hoặc đóng kết nối) trước khi gửi 403.
 - Ngày ghi: 2026-11-30
 
 ### [Vừa] Một lỗi nhận datagram ở egress làm sập cả phiên UDP ASSOCIATE

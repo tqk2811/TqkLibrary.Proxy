@@ -17,11 +17,12 @@ namespace TestProxy.Offline
     public class Socks5FailureReplyTest
     {
         ProxyServer? _proxy;
+        readonly LoopbackAllowingHandler _handler = new LoopbackAllowingHandler();
 
         [TestInitialize]
         public void Start()
         {
-            _proxy = new ProxyServer(IPEndPoint.Parse("127.0.0.1:0"), new LoopbackAllowingHandler());
+            _proxy = new ProxyServer(IPEndPoint.Parse("127.0.0.1:0"), _handler);
             _proxy.StartListen();
         }
 
@@ -54,6 +55,42 @@ namespace TestProxy.Offline
 
             Assert.AreEqual(0x05, reply[0], "the reply is not a SOCKS5 one");
             Assert.AreNotEqual((byte)Socks5_STATUS.RequestGranted, reply[1], "a refused connection was reported as granted");
+        }
+
+        // An outbound the handler cannot build (VPN not dialled yet...) is a failure like any other.
+        [TestMethod]
+        public async Task An_outbound_that_cannot_be_built_comes_back_as_a_socks5_reply()
+        {
+            _handler.FailOutbound = true;
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, _proxy!.IPEndPoint!.Port);
+            using NetworkStream stream = client.GetStream();
+
+            await GreetAsync(stream);
+            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00, 0x01, 127, 0, 0, 1, 0, 80 });
+            await stream.FlushAsync();
+
+            byte[] reply = await ReadExactlyAsync(stream, 10);
+            Assert.AreEqual(0x05, reply[0]);
+            Assert.AreEqual((byte)Socks5_STATUS.GeneralFailure, reply[1]);
+        }
+
+        [TestMethod]
+        public async Task An_outbound_that_cannot_be_built_comes_back_as_a_socks4_reply()
+        {
+            _handler.FailOutbound = true;
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, _proxy!.IPEndPoint!.Port);
+            using NetworkStream stream = client.GetStream();
+
+            // SOCKS4 CONNECT 127.0.0.1:80, empty user id.
+            await stream.WriteAsync(new byte[] { 0x04, 0x01, 0, 80, 127, 0, 0, 1, 0x00 });
+            await stream.FlushAsync();
+
+            byte[] reply = await ReadExactlyAsync(stream, 8);
+            Assert.AreEqual(0x5B, reply[1], "expected the SOCKS4 'rejected or failed' reply");
         }
 
         // ATYP 0x04 carries an IPv6 literal, and a URI needs it in brackets or its colons read as
@@ -104,8 +141,15 @@ namespace TestProxy.Offline
         {
             public LoopbackAllowingHandler() : base(new LocalProxySource()) { }
 
+            public bool FailOutbound { get; set; }
+
             public override Task<bool> IsAcceptDomainAsync(Uri uri, IUserInfo userInfo, CancellationToken cancellationToken = default)
                 => Task.FromResult(true);
+
+            public override Task<IProxySource> GetProxySourceAsync(Uri? uri, IUserInfo userInfo, CancellationToken cancellationToken = default)
+                => FailOutbound
+                    ? throw new InvalidOperationException("outbound not ready")
+                    : base.GetProxySourceAsync(uri, userInfo, cancellationToken);
         }
     }
 }

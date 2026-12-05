@@ -157,12 +157,15 @@ namespace TqkLibrary.Proxy.ProxyServers
 
         async Task _EstablishStreamConnectionAsync(Uri uri)
         {
-            IProxySource proxySource = await _proxyServerHandler!.GetProxySourceAsync(uri, userInfo!, _cancellationToken);
-            using IConnectSource connectSource = await proxySource.GetConnectSourceAsync(_tunnelId);
-
+            // Disposed by the `using` below once assigned; on failure inside the try, by the catch.
+            IConnectSource? connectSource = null;
             Stream session_stream;
             try
             {
+                // Inside the try: an outbound that cannot be built (VPN not up yet...) is a failure
+                // the client should hear about as a reply, not as a dropped connection.
+                IProxySource proxySource = await _proxyServerHandler!.GetProxySourceAsync(uri, userInfo!, _cancellationToken);
+                connectSource = await proxySource.GetConnectSourceAsync(_tunnelId);
                 await connectSource.ConnectAsync(uri, _cancellationToken);
                 session_stream = await connectSource.GetStreamAsync();
             }
@@ -171,11 +174,13 @@ namespace TqkLibrary.Proxy.ProxyServers
                 // The protocol has a reply for this, and a client that gets one can say what went
                 // wrong. Dropping the connection instead left it waiting on a socket that simply
                 // ended — indistinguishable from the proxy itself being broken.
+                connectSource?.Dispose();
                 _logger?.LogInformation(ex, "connecting upstream to {Uri} failed", uri);
                 await _WriteReplyConnectionRequestAsync(StatusFor(ex));
                 return;
             }
 
+            using (connectSource)
             using (session_stream)
             {
                 //send response to client
@@ -489,7 +494,7 @@ namespace TqkLibrary.Proxy.ProxyServers
 
             await _WriteReplyConnectionRequestAsync(Socks5_STATUS.RequestGranted, listen_endpoint);
 
-            Stream target_stream = await bindSource.GetStreamAsync(_cancellationToken);
+            using Stream target_stream = await bindSource.GetStreamAsync(_cancellationToken);
             using Stream clientStream = await _proxyServerHandler.StreamHandlerAsync(_clientStream!, userInfo!, _cancellationToken);
 
             await new StreamTransferHelper(clientStream, target_stream, _tunnelId, _loggerFactory)

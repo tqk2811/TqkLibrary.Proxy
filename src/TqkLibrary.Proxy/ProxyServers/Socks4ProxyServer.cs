@@ -146,14 +146,17 @@ namespace TqkLibrary.Proxy.ProxyServers
                 }
             }
 
-            IProxySource proxySource = await _proxyServerHandler!.GetProxySourceAsync(uri, userInfo!, _cancellationToken);
-
             Uri uri_connect = new Uri($"http://{target_ip}:{socks4_Request.DSTPORT}");
-            using IConnectSource connectSource = await proxySource.GetConnectSourceAsync(_tunnelId);
 
+            // Disposed by the `using` below once assigned; on failure inside the try, by the catch.
+            IConnectSource? connectSource = null;
             Stream session_stream;
             try
             {
+                // Inside the try: an outbound that cannot be built is answered with the failure
+                // reply instead of a dropped connection.
+                IProxySource proxySource = await _proxyServerHandler!.GetProxySourceAsync(uri, userInfo!, _cancellationToken);
+                connectSource = await proxySource.GetConnectSourceAsync(_tunnelId);
                 await connectSource.ConnectAsync(uri_connect, _cancellationToken);
                 session_stream = await connectSource.GetStreamAsync();
             }
@@ -162,11 +165,13 @@ namespace TqkLibrary.Proxy.ProxyServers
                 // SOCKS4 has one failure reply and this is what it is for. Without it the client
                 // was left holding a connection that simply ended, which it cannot tell apart from
                 // the proxy being broken.
+                connectSource?.Dispose();
                 _logger?.LogInformation(ex, "connecting upstream to {Uri} failed", uri_connect);
                 await _WriteReplyAsync(Socks4_REP.RequestRejectedOrFailed);
                 return;
             }
 
+            using (connectSource)
             using (session_stream)
             {
                 //send response to client

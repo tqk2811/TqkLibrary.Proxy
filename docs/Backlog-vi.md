@@ -33,9 +33,8 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 
 ### D6. Phía server TqkLibrary.Proxy (chỉ `ProxyDivert.Cli --self-host-port`)
 
-- **Vấn đề:** còn 7 mục (6 mục đã sửa trong `fix/wave2`). Test có sẵn ở `src/TestProxy/ServerTest/HttpProxyServerForwardingTest.cs` và `Socks5FailureReplyTest.cs`.
+- **Vấn đề:** còn 4 mục (6 mục đã sửa trong `fix/wave2`, 3 mục trong `fix/backlog-bugs`). Test có sẵn ở `src/TestProxy/ServerTest/HttpProxyServerForwardingTest.cs` và `Socks5FailureReplyTest.cs`.
   - **Vừa**, nhánh 1xx: `_ResponseCanHaveBody` ([HttpProxyServer.cs:245-250](../src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs#L245-L250)) coi 1xx là response không body và kết thúc `_HttpTransfer`; `source_stream` bị dispose trước khi origin gửi response thật, nên client gửi `Expect: 100-continue` mất response. Gặp 1xx thì đọc tiếp response kế trên cùng upstream.
-  - **Vừa**, `GetProxySourceAsync`/`GetConnectSourceAsync` vẫn nằm ngoài `try` ([Socks5ProxyServer.cs:160-161](../src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs#L160-L161), [Socks4ProxyServer.cs:149-152](../src/TqkLibrary.Proxy/ProxyServers/Socks4ProxyServer.cs#L149-L152)): outbound không dựng được (wireproxy chưa lên, VPN chưa quay số) vẫn là "connection tự đứt không lời giải thích". Kéo hai lời gọi vào `try`; thêm test cho nhánh SOCKS4.
   - **Vừa**, BIND thiếu reply thứ hai cả hai phía: `Socks5ProxyServer`, `Socks4ProxyServer` và `Socks5ProxySource.BindTunnel`. ProxyDivert không dùng BIND ở đường nào và không có cách kiểm thật ngoài tự viết cả hai đầu nên chưa làm; cần sửa đồng bộ cả ba.
   - **Vừa**, `PreReadAsync` đọc tới khi một lượt không thêm byte ([PreReadStream.cs](../src/TqkLibrary.Proxy/StreamHelpers/PreReadStream.cs), `PreReadAsync` dòng 17, `PreReadLineAsync` dòng 53): peer gửi vài byte không CRLF rồi im thì `PreReadLineAsync` chờ vô hạn; `tcpClient.ReceiveTimeout` ([ProxyServer.cs:208](../src/TqkLibrary.Proxy/ProxyServer.cs#L208)) không áp cho `ReadAsync`, nên slowloris giữ slot. Cần timeout riêng cho giai đoạn nhận diện giao thức. Nhánh SOCKS không chạm (nhận diện bằng 1 byte).
   - **Thấp**, input SOCKS5 dị dạng ném exception thay vì reply (NMETHODS=0, domain length=0, VER không kiểm): [Socks5ProxyServer.cs](../src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs), [Socks5_DSTADDR.cs](../src/TqkLibrary.Proxy/Helpers/Socks5_DSTADDR.cs).
@@ -117,13 +116,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vị trí: `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:253`, `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:276`
 - Vì sao: mật khẩu tồn tại lâu trên đĩa. Sửa: dọn file `tqk-sshcli-pw-*` cũ khi khởi động, hoặc truyền mật khẩu qua pipe/stdin.
 - Liên quan: D7 (mục Vừa SshCli).
-- Ngày ghi: 2026-11-30
-
-### [Vừa] SOCKS5 BIND không dispose stream đích
-
-- Vấn đề: `target_stream` từ `GetStreamAsync` không nằm trong `using` (phần thiếu reply thứ hai đã có ở D6).
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:447`, `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:449`
-- Vì sao: stream đích rò nếu `IBindSource.Dispose` không tự đóng nó.
 - Ngày ghi: 2026-11-30
 
 ### [Thấp] `ProxyCredential` không chấp nhận mật khẩu rỗng, SOCKS5 user/pass rỗng làm rớt kết nối

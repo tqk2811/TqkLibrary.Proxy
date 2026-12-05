@@ -186,13 +186,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 
 ## Đợt rà sâu 2026-11-30
 
-### [Cao] File config WireGuard (có `PrivateKey`) trên Linux/macOS tạo với quyền umask rồi mới `chmod`
-
-- Vấn đề: chú thích nói "elsewhere the file is created with 0600 and only then filled in", nhưng code dùng `new FileStream(path, FileMode.CreateNew, ...)` (quyền theo umask, thường 0644 trong `/tmp` dùng chung), ghi xong `PrivateKey` rồi mới chạy `chmod 600 {path}`; path không được quote (TMPDIR có dấu cách làm `chmod` hỏng) và mọi lỗi `chmod` bị `catch { }` nuốt, nên file có thể ở lại 0644 suốt đời runner.
-- Vị trí: `src/TqkLibrary.Proxy.Vpn.WireProxyCli/WireProxyProcessRunner.cs:525`, `src/TqkLibrary.Proxy.Vpn.WireProxyCli/WireProxyProcessRunner.cs:532`
-- Vì sao: user khác trên máy đọc được private key WireGuard (cùng loại với mục mật khẩu SSH ở đợt trước nhưng là file khác). Sửa: .NET 7+ dùng `FileStreamOptions.UnixCreateMode = UserRead|UserWrite`, hoặc tạo thư mục riêng 0700 trước khi ghi; dùng `ArgumentList` cho `chmod` và ném lỗi nếu không hạ được quyền.
-- Ngày ghi: 2026-11-30
-
 ### [Vừa] Half-close về phía client là no-op vì stream client luôn là `PreReadStream`, tunnel treo khi đích đóng trước
 
 - Vấn đề: `ProxyServer` luôn bọc stream client trong `PreReadStream` rồi đưa vào các server; `StreamTransferHelper.HalfClose` chỉ biết `NetworkStream` hoặc `IHalfClosableStream`, mà `PreReadStream` không phải cả hai, và không server nào gọi `ShutdownSendWith`. Khi đích gửi FIN (vd response close-delimited, server đóng sau `close_notify`), chiều đích→client kết thúc nhưng client không nhận FIN, chiều client→đích vẫn chờ đọc, tunnel và slot treo tới khi client tự đóng.

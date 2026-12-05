@@ -507,7 +507,7 @@ namespace TqkLibrary.Proxy.Vpn.WireProxyCli
         /// The file carries the WireGuard PrivateKey, so it should never be created wide open and
         /// narrowed afterwards: between the two there is a window in which anyone can read it.
         /// On Windows the permissions go on before a byte is written; elsewhere the file is created
-        /// with 0600 and only then filled in.
+        /// atomically with mode 0600 (see <see cref="UnixPrivateFile"/>) and only then filled in.
         /// </remarks>
         private static void WritePrivateFile(string path, string content, bool isWindows)
         {
@@ -522,18 +522,7 @@ namespace TqkLibrary.Proxy.Vpn.WireProxyCli
                 return;
             }
 
-            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                using var writer = new StreamWriter(stream);
-                writer.Write(content);
-            }
-            try
-            {
-                using var chmod = Process.Start(new ProcessStartInfo("chmod", $"600 {path}")
-                { UseShellExecute = false, CreateNoWindow = true });
-                chmod?.WaitForExit(2000);
-            }
-            catch { }
+            UnixPrivateFile.Write(path, content);
         }
 
         /// <summary>

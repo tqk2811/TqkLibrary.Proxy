@@ -113,7 +113,7 @@ namespace TqkLibrary.Proxy.ProxyServers
                     catch (InitConnectSourceFailedException ex)
                     {
                         _logger?.LogInformation(ex, "InitConnectSource failed");
-                        await _WriteResponse((int)HttpStatusCode.ServiceUnavailable, "Service Unavailable", true);
+                        await _WriteResponse((int)HttpStatusCode.ServiceUnavailable, "Service Unavailable", false);
                     }
                 }
                 else

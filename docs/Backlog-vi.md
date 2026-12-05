@@ -146,3 +146,17 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vị trí: `src/TqkLibrary.Proxy.Vpn.WireProxyCli/WireProxyProcessRunner.cs:220`, `src/TqkLibrary.Proxy.Vpn.WireProxyCli/WireProxyProcessRunner.cs:565`
 - Vì sao: lỗi khởi động ngắt quãng. Sửa: thử lại khi wireproxy báo bind lỗi; luôn bật Socks5 user/pass ngẫu nhiên để không dùng nhầm listener lạ.
 - Ngày ghi: 2026-11-30
+
+### [Thấp] Bỏ body request bị từ chối bằng `ReadBytesAsync` cấp mảng cả body, body > 2 MiB làm rớt kết nối
+
+- Vấn đề: `_DiscardRequestBodyAsync` (nhánh 403/407) đọc bỏ body bằng `ReadBytesAsync`, vốn cấp một mảng bằng `ContentLength` và ném khi vượt `Singleton.ContentMaxLength` (2 MiB). Body lớn bị từ chối thì kết nối bị cắt thay vì nhận 403/407; mỗi request cũng cấp tới 2 MiB chỉ để vứt.
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:136`
+- Vì sao: nên `TransferAsync(Stream.Null, ContentLength)` (đọc theo buffer), hoặc trả lời rồi đóng kết nối khi body quá lớn. Cần chọn hành vi.
+- Ngày ghi: 2026-12-06
+
+### [Thấp] Kiểm header `Host` có sẵn đòi đúng chuỗi `"host: "` có dấu cách
+
+- Vấn đề: `_HttpTransfer` coi request chưa có `Host` nếu không dòng nào bắt đầu bằng `"host: "`; header hợp lệ `Host:example.com` (không dấu cách) thì proxy thêm một dòng `Host` thứ hai, origin có thể trả 400 (RFC 7230 cấm hai `Host`).
+- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:165`
+- Vì sao: nên dựa vào `HeaderRequestParse.Host` (đã parse theo tên header) thay vì so chuỗi.
+- Ngày ghi: 2026-12-06

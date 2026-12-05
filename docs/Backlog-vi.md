@@ -119,13 +119,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Liên quan: D7 (mục Vừa SshCli).
 - Ngày ghi: 2026-11-30
 
-### [Vừa] Body request dạng `Transfer-Encoding: chunked` từ client không được chuyển tiếp
-
-- Vấn đề: `_HttpTransfer` chỉ chuyển `ContentLength` byte body; request chunked có `ContentLength` = 0 nên body nằm lại trong stream client, bị hiểu là request kế tiếp, còn upstream chờ body mãi.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:177`
-- Vì sao: dùng lại `TransferChunkedAsync` (đã có cho response) cho request chunked.
-- Ngày ghi: 2026-11-30
-
 ### [Vừa] SOCKS5 BIND không dispose stream đích
 
 - Vấn đề: `target_stream` từ `GetStreamAsync` không nằm trong `using` (phần thiếu reply thứ hai đã có ở D6).
@@ -196,13 +189,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vấn đề: đích ssh được thêm dạng `{User}@{Host}` mà không có `--` và không kiểm ký tự đầu; `User = "-oProxyCommand=..."` thành option `-o` của ssh, chạy lệnh tuỳ ý.
 - Vị trí: `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:66`, `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:81`
 - Vì sao: nguy hiểm khi cấu hình SSH đến từ nguồn không tin cậy (profile nhập vào). Sửa: từ chối `User`/`Host` bắt đầu bằng `-` hoặc chứa khoảng trắng/ký tự điều khiển, thêm `--` trước đích.
-- Ngày ghi: 2026-11-30
-
-### [Thấp] Header `Host` tự sinh khi request không có `Host` bỏ mất port
-
-- Vấn đề: `Host: {Uri.Host}` không kèm port khác mặc định, nên origin chạy cổng không chuẩn nhận sai `Host` (vhost sai).
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:155`
-- Vì sao: chỉ chạm request HTTP/1.0 không có `Host`. Sửa: dùng `Uri.Authority`.
 - Ngày ghi: 2026-11-30
 
 ### [Thấp] `GetFreeTcpPort` của WireProxy lấy port rồi nhả, race với tiến trình khác

@@ -164,7 +164,8 @@ namespace TqkLibrary.Proxy.ProxyServers
             headerLines.Add($"{_client_HeaderParse!.Method} {_client_HeaderParse.Uri!.PathAndQuery} HTTP/{_client_HeaderParse!.Version}");
             if (!_client_HeaderLines!.Any(x => x.StartsWith("host: ", StringComparison.OrdinalIgnoreCase)))
             {
-                headerLines.Add($"Host: {_client_HeaderParse.Uri.Host}");
+                // Authority keeps a non-default port, which the origin needs to pick the right vhost.
+                headerLines.Add($"Host: {_client_HeaderParse.Uri.Authority}");
             }
             foreach (var line in _client_HeaderLines!.Skip(1)
                 .Where(x => !x.StartsWith("Proxy-", StringComparison.OrdinalIgnoreCase)))
@@ -186,8 +187,17 @@ namespace TqkLibrary.Proxy.ProxyServers
             try
             {
                 //Transfer content from client to target if have
-                await clientStream.TransferAsync(source_stream, _client_HeaderParse.ContentLength, cancellationToken: _cancellationToken);
-                _logger?.LogInformation("Sent {Bytes} bytes -> {TargetHost}", _client_HeaderParse.ContentLength, _client_HeaderParse.Uri.Host);
+                if (_client_HeaderLines.IsChunked())
+                {
+                    // A chunked body has no Content-Length; forwarded framing and all, as for responses.
+                    await clientStream.TransferChunkedAsync(source_stream, _cancellationToken);
+                    _logger?.LogInformation("Sent chunked body -> {TargetHost}", _client_HeaderParse.Uri.Host);
+                }
+                else
+                {
+                    await clientStream.TransferAsync(source_stream, _client_HeaderParse.ContentLength, cancellationToken: _cancellationToken);
+                    _logger?.LogInformation("Sent {Bytes} bytes -> {TargetHost}", _client_HeaderParse.ContentLength, _client_HeaderParse.Uri.Host);
+                }
 
                 await source_stream.FlushAsync(_cancellationToken);
 

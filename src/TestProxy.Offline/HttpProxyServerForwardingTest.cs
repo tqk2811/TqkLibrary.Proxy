@@ -103,6 +103,34 @@ namespace TestProxy.Offline
             StringAssert.Contains(second, "second");
         }
 
+        [TestMethod]
+        public async Task A_chunked_request_body_reaches_the_origin()
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, _proxy!.IPEndPoint!.Port);
+            using NetworkStream stream = client.GetStream();
+            _origin!.WaitForRequestEnd = true;
+
+            await ExchangeAsync(stream,
+                $"POST http://{_origin!.Host}/upload HTTP/1.1\r\nHost: {_origin.Host}\r\nTransfer-Encoding: chunked\r\n\r\n"
+                + "5\r\nhello\r\n0\r\n\r\n");
+
+            Assert.IsTrue(await _origin.WaitReceivedAsync("5\r\nhello\r\n0\r\n\r\n"), "origin got: " + _origin.Received);
+        }
+
+        [TestMethod]
+        public async Task A_generated_Host_header_keeps_the_port()
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, _proxy!.IPEndPoint!.Port);
+            using NetworkStream stream = client.GetStream();
+
+            // HTTP/1.0 without Host: the proxy writes one from the request URI.
+            await ExchangeAsync(stream, $"GET http://{_origin!.Host}/ HTTP/1.0\r\n\r\n");
+
+            Assert.IsTrue(await _origin.WaitReceivedAsync($"Host: {_origin.Host}\r\n"), "origin got: " + _origin.Received);
+        }
+
         async Task<string> SendAsync(string requestLine)
         {
             using var client = new TcpClient();
@@ -175,6 +203,8 @@ namespace TestProxy.Offline
 
             public string Reply { get; set; } = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
             public bool CloseAfterReply { get; set; }
+            /// <summary>Answer only a read that ends with a blank line (end of headers or of a chunked body).</summary>
+            public bool WaitForRequestEnd { get; set; }
             // Completed by the accept thread, awaited by the test: the request line is what several
             // of these assertions are about, and reading a field across threads is a race the test
             // would lose intermittently.
@@ -182,6 +212,21 @@ namespace TestProxy.Offline
                 new(TaskCreationOptions.RunContinuationsAsynchronously);
 
             public Task<string> FirstRequestLine => _firstRequestLine.Task;
+
+            readonly StringBuilder _received = new();
+            /// <summary>Everything received so far, over every connection.</summary>
+            public string Received { get { lock (_received) return _received.ToString(); } }
+
+            /// <summary>Waits until <see cref="Received"/> contains <paramref name="text"/>, false on timeout.</summary>
+            public async Task<bool> WaitReceivedAsync(string text)
+            {
+                for (int i = 0; i < 60; i++)
+                {
+                    if (Received.Contains(text)) return true;
+                    await Task.Delay(50);
+                }
+                return false;
+            }
             public string Host => $"127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
 
             public FakeOrigin()
@@ -218,6 +263,12 @@ namespace TestProxy.Offline
 
                             string request = Encoding.ASCII.GetString(buffer, 0, read);
                             _firstRequestLine.TrySetResult(request.Split('\r')[0]);
+                            lock (_received) _received.Append(request);
+
+                            // A body arriving over several reads would otherwise be answered once
+                            // per read; the proxy closes on the first answer with the others unread,
+                            // and that reset drops the rest of the body before it is recorded.
+                            if (WaitForRequestEnd && !request.EndsWith("\r\n\r\n", StringComparison.Ordinal)) continue;
 
                             byte[] reply = Encoding.ASCII.GetBytes(Reply);
                             await stream.WriteAsync(reply, 0, reply.Length, _cts.Token);

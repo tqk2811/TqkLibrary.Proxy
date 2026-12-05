@@ -55,6 +55,8 @@ namespace TqkLibrary.Proxy.ProxySources
 
                 using CancellationTokenSource cts = new CancellationTokenSource(_proxySource.BindListenTimeout);
                 using var register = cts.Token.Register(() => tcs.TrySetException(new BindListenTimeoutException()));
+                // The caller's token too: closing the connection or stopping the server must not wait out BindListenTimeout.
+                using var registerCaller = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
                 try
                 {
                     OnEndAcceptTcpClient += action;

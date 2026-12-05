@@ -53,6 +53,22 @@ namespace TqkLibrary.Proxy.SshCli
             }
         }
 
+        // After "--" so ssh never reads it as an option: a User such as "-oProxyCommand=..." would
+        // otherwise become an -o option and run a command. Whitespace/control characters are
+        // refused too, they cannot be part of a valid user or host.
+        string Destination
+        {
+            get
+            {
+                string destination = $"{_options.User}@{_options.Host}";
+                if (string.IsNullOrEmpty(_options.Host) || _options.Host.StartsWith("-", StringComparison.Ordinal)
+                    || (_options.User?.StartsWith("-", StringComparison.Ordinal) ?? false)
+                    || destination.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+                    throw new InvalidOperationException($"Invalid SSH user/host: '{destination}'");
+                return destination;
+            }
+        }
+
         public Process StartMaster()
         {
             if (!ControlMasterEnabled) throw new InvalidOperationException("ControlMaster disabled.");
@@ -64,7 +80,8 @@ namespace TqkLibrary.Proxy.SshCli
                 "-o", $"ControlPersist={_options.ControlPersistSeconds}",
             };
             AppendCommonArgs(args);
-            args.Add($"{_options.User}@{_options.Host}");
+            args.Add("--");
+            args.Add(Destination);
             return Start(args, usePasswordAuth: _passwordMode != PasswordMode.None);
         }
 
@@ -79,7 +96,8 @@ namespace TqkLibrary.Proxy.SshCli
             args.Add("-W");
             args.Add($"{targetHost}:{targetPort}");
             AppendCommonArgs(args);
-            args.Add($"{_options.User}@{_options.Host}");
+            args.Add("--");
+            args.Add(Destination);
 
             // When ControlMaster is up, slave connection multiplexes on the master — no auth needed.
             bool usePasswordAuth = _passwordMode != PasswordMode.None && !ControlMasterEnabled;
@@ -95,7 +113,8 @@ namespace TqkLibrary.Proxy.SshCli
                 {
                     "-S", ControlSocketPath!,
                     "-O", "exit",
-                    $"{_options.User}@{_options.Host}",
+                    "--",
+                    Destination,
                 };
                 var psi = BuildPsi(_sshPath, args, redirect: true);
                 using var p = Process.Start(psi);

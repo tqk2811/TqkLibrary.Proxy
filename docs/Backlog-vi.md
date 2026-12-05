@@ -140,13 +140,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vì sao: rò socket. Sửa: giữ `inbound`/`data` ngoài `try` và dispose trong `catch`; thêm timeout cho accept.
 - Ngày ghi: 2026-11-30
 
-### [Thấp] SshCli: `User`/`Host` bắt đầu bằng `-` bị ssh hiểu là option
-
-- Vấn đề: đích ssh được thêm dạng `{User}@{Host}` mà không có `--` và không kiểm ký tự đầu; `User = "-oProxyCommand=..."` thành option `-o` của ssh, chạy lệnh tuỳ ý.
-- Vị trí: `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:66`, `src/TqkLibrary.Proxy.SshCli/SshProcessRunner.cs:81`
-- Vì sao: nguy hiểm khi cấu hình SSH đến từ nguồn không tin cậy (profile nhập vào). Sửa: từ chối `User`/`Host` bắt đầu bằng `-` hoặc chứa khoảng trắng/ký tự điều khiển, thêm `--` trước đích.
-- Ngày ghi: 2026-11-30
-
 ### [Thấp] `GetFreeTcpPort` của WireProxy lấy port rồi nhả, race với tiến trình khác
 
 - Vấn đề: mở `TcpListener` port 0, đọc port, `Stop()` rồi mới đưa port cho wireproxy; giữa hai bước tiến trình khác (hoặc runner khác chạy song song) có thể chiếm port, wireproxy bind lỗi hoặc app nối nhầm vào listener khác trên loopback.

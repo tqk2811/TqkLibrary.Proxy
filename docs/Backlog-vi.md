@@ -126,12 +126,12 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vì sao: nguyên nhân cụ thể của một phần E6.7. Sửa: cho `PreReadStream` cài `IHalfClosableStream` (chuyển xuống base stream, cuối cùng là `Socket.Shutdown(Send)`), hoặc server truyền `ShutdownSendWith` với socket của `TcpClient`.
 - Ngày ghi: 2026-11-30
 
-### [Vừa] Bộ lọc loopback mặc định của `BaseProxyServerHandler` vượt được dễ dàng
+### [Thấp] Bộ lọc loopback mặc định không kiểm tên miền trỏ về máy local
 
-- Vấn đề: chỉ chặn `localhost`, chuỗi bắt đầu bằng `127.0.0.1` và `[::1]`. Lọt qua: `127.0.0.2`..`127.255.255.255`, `0.0.0.0` (nối tới máy local), `[::ffff:127.0.0.1]`, `localhost.`, mọi tên miền trỏ về 127.x (vd `localtest.me`); SOCKS4a còn resolve tên rồi nối tới IP mà không lọc lại IP.
-- Vị trí: `src/TqkLibrary.Proxy/Handlers/BaseProxyServerHandler.cs:47`, `src/TqkLibrary.Proxy/Handlers/BaseProxyServerHandler.cs:54`, `src/TqkLibrary.Proxy/ProxyServers/Socks4ProxyServer.cs:121`
-- Vì sao: người dùng tin handler mặc định chặn truy cập dịch vụ nội bộ của máy proxy. Sửa: parse `IPAddress`, dùng `IPAddress.IsLoopback` (sau `MapToIPv4` nếu là mapped) và chặn `Any`; với tên miền thì kiểm sau khi resolve, hoặc ghi rõ trong doc là không chặn.
-- Ngày ghi: 2026-11-30
+- Vấn đề: phần địa chỉ literal đã sửa (2026-12-06: chặn cả 127.0.0.0/8, `0.0.0.0`, `::`, IPv4-mapped loopback, `localhost.`, `*.localhost`). Còn lọt: tên miền trỏ về 127.x (vd `localtest.me`); SOCKS4a resolve tên rồi nối tới IP mà không lọc lại IP.
+- Vị trí: `src/TqkLibrary.Proxy/Handlers/BaseProxyServerHandler.cs` (`IsLocalDestination`), `src/TqkLibrary.Proxy/ProxyServers/Socks4ProxyServer.cs:121`
+- Vì sao: muốn chặn hẳn phải resolve DNS trong handler (tốn một lượt resolve, kết quả có thể khác lúc connect: DNS rebinding) hoặc kiểm IP ở tầng `LocalProxySource` khi connect. Cần quyết chỗ kiểm; hiện doc của `IsLocalDestination` ghi rõ là không chặn.
+- Ngày ghi: 2026-11-30 (thu hẹp 2026-12-06)
 
 ### [Vừa] `ReverseConnectSource.ConnectAsync` chờ data channel vô hạn
 

@@ -72,7 +72,7 @@ namespace TqkLibrary.Proxy.ProxyServers
                         throw new InvalidOperationException($"ProxyAuthorization Parameter is empty");
 
                     string parameter = Encoding.UTF8.GetString(Convert.FromBase64String(_client_HeaderParse!.ProxyAuthorization!.Parameter!));
-                    string[] split = parameter.Split(':');
+                    string[] split = parameter.Split(new[] { ':' }, 2); // RFC 7617: only the first ':' separates, the password may contain ':'
                     if (split.Length == 2)
                     {
                         userInfo.Authentication = new ProxyCredential(split[0], split[1]);
@@ -254,7 +254,7 @@ namespace TqkLibrary.Proxy.ProxyServers
         {
             return await _WriteResponse(
                 "HTTP/1.1 407 Proxy Authentication Required",
-                "Proxy-Authenticate: Basic Scheme='Data'",
+                "Proxy-Authenticate: Basic realm=\"proxy\"",
                 "Proxy-Connection: keep-alive");
         }
 

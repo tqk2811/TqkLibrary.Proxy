@@ -49,7 +49,7 @@ namespace TqkLibrary.Proxy.ProxySources
             _loggerFactory = loggerFactory;
             if (!string.IsNullOrWhiteSpace(_proxy.UserInfo))
             {
-                var split = _proxy.UserInfo.Split(':');
+                var split = _proxy.UserInfo.Split(new[] { ':' }, 2);
                 if (split.Length == 2)
                 {
                     Credential = new ProxyCredential(split[0], split[1]);

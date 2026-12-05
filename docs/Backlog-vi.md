@@ -38,7 +38,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
   - **Vừa**, `GetProxySourceAsync`/`GetConnectSourceAsync` vẫn nằm ngoài `try` ([Socks5ProxyServer.cs:160-161](../src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs#L160-L161), [Socks4ProxyServer.cs:149-152](../src/TqkLibrary.Proxy/ProxyServers/Socks4ProxyServer.cs#L149-L152)): outbound không dựng được (wireproxy chưa lên, VPN chưa quay số) vẫn là "connection tự đứt không lời giải thích". Kéo hai lời gọi vào `try`; thêm test cho nhánh SOCKS4.
   - **Vừa**, BIND thiếu reply thứ hai cả hai phía: `Socks5ProxyServer`, `Socks4ProxyServer` và `Socks5ProxySource.BindTunnel`. ProxyDivert không dùng BIND ở đường nào và không có cách kiểm thật ngoài tự viết cả hai đầu nên chưa làm; cần sửa đồng bộ cả ba.
   - **Vừa**, `PreReadAsync` đọc tới khi một lượt không thêm byte ([PreReadStream.cs](../src/TqkLibrary.Proxy/StreamHelpers/PreReadStream.cs), `PreReadAsync` dòng 17, `PreReadLineAsync` dòng 53): peer gửi vài byte không CRLF rồi im thì `PreReadLineAsync` chờ vô hạn; `tcpClient.ReceiveTimeout` ([ProxyServer.cs:208](../src/TqkLibrary.Proxy/ProxyServer.cs#L208)) không áp cho `ReadAsync`, nên slowloris giữ slot. Cần timeout riêng cho giai đoạn nhận diện giao thức. Nhánh SOCKS không chạm (nhận diện bằng 1 byte).
-  - **Thấp**, `HeaderRequestParse`/`HeaderResponseParse` `Split(':')` vứt header có dấu `:` trong value: [HeaderRequestParse.cs:68](../src/TqkLibrary.Proxy/Helpers/HeaderRequestParse.cs#L68). `Split(':', 2)`.
   - **Thấp**, `client_isKeepAlive` gán sau `continue` của nhánh 407: [HttpProxyServer.cs:84-92](../src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs#L84-L92).
   - **Thấp**, input SOCKS5 dị dạng ném exception thay vì reply (NMETHODS=0, domain length=0, VER không kiểm): [Socks5ProxyServer.cs](../src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs), [Socks5_DSTADDR.cs](../src/TqkLibrary.Proxy/Helpers/Socks5_DSTADDR.cs).
 - **Vị trí:** xem từng gạch.
@@ -126,13 +125,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vấn đề: `_WriteResponse` chỉ thêm `Content-Length` khi có body, nhưng vẫn gửi `Proxy-Connection: keep-alive`. Theo RFC 7230 response không có độ dài thì client đọc body tới khi đóng kết nối, nên client treo chờ trên kết nối đang được giữ mở.
 - Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:261`, `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:297`
 - Vì sao: luôn gửi `Content-Length: 0` khi không có body.
-- Ngày ghi: 2026-11-30
-
-### [Vừa] Basic auth từ chối mật khẩu chứa dấu `:`
-
-- Vấn đề: `parameter.Split(':')` rồi đòi đúng 2 phần; RFC 7617 chỉ tách ở dấu `:` đầu tiên, mật khẩu được phép chứa `:`.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:75`
-- Vì sao: dùng `Split(new[] { ':' }, 2)`. Ngoài ra `Proxy-Authenticate: Basic Scheme='Data'` ở dòng 257 không đúng cú pháp (`Basic realm="..."`).
 - Ngày ghi: 2026-11-30
 
 ### [Vừa] Body request dạng `Transfer-Encoding: chunked` từ client không được chuyển tiếp

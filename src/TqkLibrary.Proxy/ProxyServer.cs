@@ -150,6 +150,8 @@ namespace TqkLibrary.Proxy
         {
             lock (_lock_cancellationToken)
             {
+                // After Dispose the CTS stays canceled; never replace it with a new live one.
+                if (createNewCancellationToken && Volatile.Read(ref _disposed) != 0) return;
                 _cancellationTokenSource.Cancel();
                 if (createNewCancellationToken)
                 {

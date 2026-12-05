@@ -5,7 +5,8 @@ using TqkLibrary.Proxy.StreamHelpers;
 namespace TqkLibrary.Proxy.Helpers
 {
     /// <summary>
-    /// <see href="https://www.rfc-editor.org/rfc/rfc1929"/>
+    /// <see href="https://www.rfc-editor.org/rfc/rfc1929"/>. Names and passwords are UTF-8, as curl and browsers send them
+    /// and as HTTP Basic is decoded here; ASCII turned every other character into '?'.
     /// </summary>
     public class Socks5_UsernamePassword: IPacketData
     {
@@ -13,8 +14,8 @@ namespace TqkLibrary.Proxy.Helpers
         {
             if (string.IsNullOrWhiteSpace(userName)) throw new ArgumentNullException(nameof(userName));
             if (password is null) throw new ArgumentNullException(nameof(password)); // empty is allowed (PLEN 0)
-            if (Encoding.ASCII.GetBytes(userName).Length > 255) throw new InvalidDataException($"{nameof(userName)} too long");
-            if (Encoding.ASCII.GetBytes(password).Length > 255) throw new InvalidDataException($"{nameof(password)} too long");
+            if (Encoding.UTF8.GetBytes(userName).Length > 255) throw new InvalidDataException($"{nameof(userName)} too long");
+            if (Encoding.UTF8.GetBytes(password).Length > 255) throw new InvalidDataException($"{nameof(password)} too long");
             UserName = userName;
             Password = password;
         }
@@ -37,11 +38,11 @@ namespace TqkLibrary.Proxy.Helpers
             socks5_UsernamePassword.VER = buffer[0];
 
             buffer = await stream.ReadBytesAsync(buffer[1], cancellationToken);
-            socks5_UsernamePassword.UserName = Encoding.ASCII.GetString(buffer);
+            socks5_UsernamePassword.UserName = Encoding.UTF8.GetString(buffer);
 
             buffer = await stream.ReadBytesAsync(1, cancellationToken);
             buffer = await stream.ReadBytesAsync(buffer[0], cancellationToken);
-            socks5_UsernamePassword.Password = Encoding.ASCII.GetString(buffer);
+            socks5_UsernamePassword.Password = Encoding.UTF8.GetString(buffer);
 
             return socks5_UsernamePassword;
         }
@@ -51,14 +52,14 @@ namespace TqkLibrary.Proxy.Helpers
         {
             yield return VER;
 
-            var userNameBuffer = Encoding.ASCII.GetBytes(UserName);
+            var userNameBuffer = Encoding.UTF8.GetBytes(UserName);
             yield return (byte)userNameBuffer.Length;
             foreach (byte b in userNameBuffer)
             {
                 yield return b;
             }
 
-            var passwordBuffer = Encoding.ASCII.GetBytes(Password);
+            var passwordBuffer = Encoding.UTF8.GetBytes(Password);
             yield return (byte)passwordBuffer.Length;
             foreach (byte b in passwordBuffer)
             {

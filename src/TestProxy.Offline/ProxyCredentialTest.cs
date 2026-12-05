@@ -47,6 +47,18 @@ namespace TestProxy.Offline
             Assert.AreEqual(0x01, status[1]);
         }
 
+        [TestMethod]
+        public async Task A_socks5_password_with_non_ascii_characters_survives_the_round_trip()
+        {
+            var packet = new TqkLibrary.Proxy.Helpers.Socks5_UsernamePassword("người", "mật khẩu");
+            using var stream = new MemoryStream(packet.GetBytes().ToArray());
+
+            var read = await TqkLibrary.Proxy.Helpers.Socks5_UsernamePassword.ReadAsync(stream);
+
+            Assert.AreEqual("người", read.UserName);
+            Assert.AreEqual("mật khẩu", read.Password);
+        }
+
         static async Task<byte[]> ReadExactlyAsync(NetworkStream stream, int count)
         {
             byte[] buffer = new byte[count];

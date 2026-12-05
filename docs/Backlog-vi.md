@@ -155,13 +155,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vì sao: rò socket. Sửa: giữ `inbound`/`data` ngoài `try` và dispose trong `catch`; thêm timeout cho accept.
 - Ngày ghi: 2026-11-30
 
-### [Thấp] Username/password SOCKS5 mã hoá ASCII, lệch với HTTP Basic (UTF-8)
-
-- Vấn đề: `Socks5_UsernamePassword` dùng `Encoding.ASCII` cả khi đọc lẫn ghi; ký tự ngoài ASCII thành `?`, nên client gửi sai mật khẩu tới upstream và server so sai, trong khi `HttpProxyServer` giải Basic bằng UTF-8. Kiểm độ dài cũng tính trên byte ASCII.
-- Vị trí: `src/TqkLibrary.Proxy/Helpers/Socks5_UsernamePassword.cs:16`, `src/TqkLibrary.Proxy/Helpers/Socks5_UsernamePassword.cs:40`
-- Vì sao: credential có dấu không dùng được qua SOCKS5. Sửa: dùng UTF-8 (thông lệ curl/Chrome), kiểm độ dài theo byte UTF-8.
-- Ngày ghi: 2026-11-30
-
 ### [Thấp] SshCli: `User`/`Host` bắt đầu bằng `-` bị ssh hiểu là option
 
 - Vấn đề: đích ssh được thêm dạng `{User}@{Host}` mà không có `--` và không kiểm ký tự đầu; `User = "-oProxyCommand=..."` thành option `-o` của ssh, chạy lệnh tuỳ ý.

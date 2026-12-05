@@ -121,13 +121,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Liên quan: D7 (mục Vừa SshCli).
 - Ngày ghi: 2026-11-30
 
-### [Cao] `HttpProxyServer` log toàn bộ header ở mức Information, gồm cả `Proxy-Authorization`
-
-- Vấn đề: header client (có `Proxy-Authorization: Basic <base64 user:pass>`, `Cookie`, `Authorization`) và header gửi đi/nhận về được log nguyên văn bằng `LogInformation`.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:63`, `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:164`, `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:187`
-- Vì sao: credential proxy và session của người dùng lọt vào log production. Cần che header nhạy cảm và hạ xuống Debug/Trace.
-- Ngày ghi: 2026-11-30
-
 ### [Vừa] Phản hồi 403/503/407 keep-alive không có `Content-Length`
 
 - Vấn đề: `_WriteResponse` chỉ thêm `Content-Length` khi có body, nhưng vẫn gửi `Proxy-Connection: keep-alive`. Theo RFC 7230 response không có độ dài thì client đọc body tới khi đóng kết nối, nên client treo chờ trên kết nối đang được giữ mở.

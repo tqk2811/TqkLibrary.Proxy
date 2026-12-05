@@ -60,7 +60,7 @@ namespace TqkLibrary.Proxy.ProxyServers
                 if (_client_HeaderLines.Count == 0)
                     return;//client stream closed
 
-                _logger?.LogInformation("Client request headers\r\n{Headers}", string.Join("\r\n", _client_HeaderLines));
+                _logger?.LogDebug("Client request headers\r\n{Headers}", _RedactHeaders(_client_HeaderLines));
 
                 _client_HeaderParse = HeaderRequestParse.ParseRequest(_client_HeaderLines);
 
@@ -161,7 +161,7 @@ namespace TqkLibrary.Proxy.ProxyServers
             }
 
             await source_stream.WriteLineAsync(string.Join("\r\n", headerLines), _cancellationToken);
-            _logger?.LogInformation("Sending headers to {TargetHost}\r\n{Headers}", _client_HeaderParse.Uri.Host, string.Join("\r\n", headerLines));
+            _logger?.LogDebug("Sending headers to {TargetHost}\r\n{Headers}", _client_HeaderParse.Uri.Host, _RedactHeaders(headerLines));
 
             await source_stream.WriteLineAsync(_cancellationToken);
 
@@ -184,7 +184,7 @@ namespace TqkLibrary.Proxy.ProxyServers
                 IReadOnlyList<string> target_response_HeaderLines = await source_stream.ReadHeadersAsync(_cancellationToken);
 
                 await clientStream.WriteLineAsync(string.Join("\r\n", target_response_HeaderLines), _cancellationToken);
-                _logger?.LogInformation("Received headers from {TargetHost}\r\n{Headers}", _client_HeaderParse.Uri.Host, string.Join("\r\n", target_response_HeaderLines));
+                _logger?.LogDebug("Received headers from {TargetHost}\r\n{Headers}", _client_HeaderParse.Uri.Host, _RedactHeaders(target_response_HeaderLines));
 
                 await clientStream.WriteLineAsync(_cancellationToken);
 
@@ -292,6 +292,24 @@ namespace TqkLibrary.Proxy.ProxyServers
         /// <param name="headers"></param>
         /// <param name="body"></param>
         /// <returns>true is keep alive</returns>
+        static readonly string[] _sensitiveHeaders = new[] { "Proxy-Authorization", "Authorization", "Cookie", "Set-Cookie" };
+
+        // Header dumps are for debugging only and never carry credentials or session cookies:
+        // the value of a sensitive header is replaced, the name is kept so the dump still shows
+        // that it was there.
+        static string _RedactHeaders(IEnumerable<string> headerLines)
+        {
+            return string.Join("\r\n", headerLines.Select(line =>
+            {
+                int colon = line.IndexOf(':');
+                if (colon <= 0) return line;
+                string name = line.Substring(0, colon).Trim();
+                return _sensitiveHeaders.Any(x => x.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    ? line.Substring(0, colon + 1) + " ***"
+                    : line;
+            }));
+        }
+
         async Task<bool> _WriteResponse(IEnumerable<string> headers, byte[]? body = null)
         {
             if (body is not null && !headers.Any(x => x.StartsWith("content-length:", StringComparison.InvariantCulture)))
@@ -300,7 +318,7 @@ namespace TqkLibrary.Proxy.ProxyServers
             }
 
             await _clientStream!.WriteHeadersAsync(headers, _cancellationToken);
-            _logger?.LogInformation("Sent response headers\r\n{Headers}", string.Join("\r\n", headers));
+            _logger?.LogDebug("Sent response headers\r\n{Headers}", _RedactHeaders(headers));
 
             if (body is not null)
             {

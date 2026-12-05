@@ -148,6 +148,22 @@ namespace TestProxy.Offline
         }
 
         // Reads one request up to its blank line, answers 200, returns what was read.
+        // Uri.Host keeps the brackets of an IPv6 literal ("[::1]"), which no resolver accepts.
+        [TestMethod]
+        public async Task HttpConnect_ReachesAnIpv6LiteralProxy()
+        {
+            if (!Socket.OSSupportsIPv6) Assert.Inconclusive("no IPv6 on this machine");
+            using TcpListener listener = new TcpListener(IPAddress.IPv6Loopback, 0);
+            listener.Start();
+            Task<byte[]> upstream = FakeHttpUpstreamAsync(listener);
+
+            HttpProxySource source = new HttpProxySource(new Uri($"http://[::1]:{((IPEndPoint)listener.LocalEndpoint).Port}"));
+            using IConnectSource tunnel = await source.GetConnectSourceAsync(Guid.NewGuid());
+            await tunnel.ConnectAsync(Target);
+
+            StringAssert.StartsWith(Encoding.ASCII.GetString(await upstream), "CONNECT example.com:443");
+        }
+
         static async Task<byte[]> FakeHttpUpstreamAsync(TcpListener listener)
         {
             using TcpClient client = await listener.AcceptTcpClientAsync();

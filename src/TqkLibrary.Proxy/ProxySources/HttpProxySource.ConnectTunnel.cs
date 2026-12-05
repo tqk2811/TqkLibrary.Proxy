@@ -36,9 +36,9 @@ namespace TqkLibrary.Proxy.ProxySources
                     throw new ArgumentNullException(nameof(address));
                 CheckIsDisposed();
 #if NET5_0_OR_GREATER
-                await _tcpClient.ConnectAsync(_proxySource._proxy.Host, _proxySource._proxy.Port, cancellationToken);
+                await _tcpClient.ConnectAsync(_proxySource._proxy.DnsSafeHost, _proxySource._proxy.Port, cancellationToken);
 #else
-                await _tcpClient.ConnectAsync(_proxySource._proxy.Host, _proxySource._proxy.Port);
+                await _tcpClient.ConnectAsync(_proxySource._proxy.DnsSafeHost, _proxySource._proxy.Port);
 #endif
                 _stream = _tcpClient.GetStream();
 

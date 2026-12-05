@@ -21,7 +21,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 ### D5. Nhóm TqkLibrary.Proxy core, phía client ProxyDivert dùng (Thấp)
 
 - **Vấn đề:**
-  - `HttpProxySource` dùng `_proxy.Host` (giữ ngoặc `[::1]`) thay vì `DnsSafeHost` như Socks4/5: [HttpProxySource.ConnectTunnel.cs:39-41](../src/TqkLibrary.Proxy/ProxySources/HttpProxySource.ConnectTunnel.cs#L39-L41). HTTP proxy cấu hình bằng literal IPv6 resolve thất bại.
   - CONNECT không gửi header `Host` (RFC 7230 bắt buộc): [HttpProxySource.ConnectTunnel.cs:72-80](../src/TqkLibrary.Proxy/ProxySources/HttpProxySource.ConnectTunnel.cs#L72-L80).
   - `BaseProxySourceTunnel` finalizer gọi `Dispose(false)` nhưng override vẫn chạm object managed: [BaseProxySourceTunnel.cs:16-25](../src/TqkLibrary.Proxy/ProxySources/BaseProxySourceTunnel.cs#L16-L25), [Socks5ProxySource.BaseTunnel.cs](../src/TqkLibrary.Proxy/ProxySources/Socks5ProxySource.BaseTunnel.cs). Đường tới được: A22.
   - Nhánh netstandard2.0 không có timeout connect/handshake, một số chỗ không truyền token: [Socks5ProxySource.BaseTunnel.cs](../src/TqkLibrary.Proxy/ProxySources/Socks5ProxySource.BaseTunnel.cs), [Socks4ProxySource.BaseTunnel.cs](../src/TqkLibrary.Proxy/ProxySources/Socks4ProxySource.BaseTunnel.cs).

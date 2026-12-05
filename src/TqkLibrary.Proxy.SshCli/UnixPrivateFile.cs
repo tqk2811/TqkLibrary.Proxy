@@ -51,8 +51,22 @@ namespace TqkLibrary.Proxy.SshCli
             catch (EntryPointNotFoundException) { return null; }
             if (fd < 0)
                 throw new IOException($"Could not create private file '{path}' (errno {Marshal.GetLastWin32Error()}).");
-            return new FileStream(new SafeFileHandle((IntPtr)fd, true), FileAccess.Write);
+            var handle = new SafeFileHandle((IntPtr)fd, true);
+            // open(2) is variadic: on Apple arm64 the mode argument is read from the stack, but this
+            // non-variadic P/Invoke passes it in a register, so the created mode is garbage there.
+            // Force 0600 with fchmod (not variadic) while the file is still empty, before any write.
+            if (LibcFchmod(fd, 0x180) != 0)
+            {
+                int errno = Marshal.GetLastWin32Error();
+                handle.Dispose();
+                try { File.Delete(path); } catch { }
+                throw new IOException($"fchmod 0600 failed for '{path}' (errno {errno}).");
+            }
+            return new FileStream(handle, FileAccess.Write);
         }
+
+        [DllImport("libc", EntryPoint = "fchmod", SetLastError = true)]
+        static extern int LibcFchmod(int fd, uint mode);
 
         // Last resort when libc cannot be called: narrow the file while it is still empty, and fail
         // rather than go on writing the secret into a file other users may read.

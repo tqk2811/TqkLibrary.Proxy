@@ -257,6 +257,8 @@ namespace TqkLibrary.Proxy.ProxyServers
             AddressFamily clientFamily = _clientEndPoint!.AddressFamily;
             IPAddress bindAny = clientFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any;
             using UdpClient clientFacing = new UdpClient(new IPEndPoint(bindAny, 0));
+            // A client that closes its UDP port for a moment would otherwise end the association with a ConnectionReset.
+            ProxySources.LocalProxySource.UdpTunnel.DisableUdpConnectionReset(clientFacing.Client);
             int udpPort = ((IPEndPoint)clientFacing.Client.LocalEndPoint!).Port;
 
             // BND.ADDR = Any of the matching family; clients interpret all-zero as "use TCP peer IP".
@@ -439,6 +441,19 @@ namespace TqkLibrary.Proxy.ProxyServers
                 }
                 catch (OperationCanceledException) { return; }
                 catch (ObjectDisposedException) { return; }
+                // One bad datagram must not end the whole association: an ICMP port unreachable
+                // surfaces on Windows as ConnectionReset on the next receive, and a malformed or
+                // fragmented frame from an upstream relay throws from Socks5_UdpDatagram.Parse.
+                catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionReset)
+                {
+                    _logger?.LogDebug(ex, "egress receive: ICMP unreachable, ignored");
+                    continue;
+                }
+                catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException)
+                {
+                    _logger?.LogDebug(ex, "egress receive: malformed datagram dropped");
+                    continue;
+                }
                 catch (Exception ex)
                 {
                     _logger?.LogDebug(ex, "egress receive failed");

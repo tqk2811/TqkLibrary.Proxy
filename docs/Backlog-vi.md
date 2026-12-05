@@ -134,13 +134,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vì sao: người dùng tin handler mặc định chặn truy cập dịch vụ nội bộ của máy proxy. Sửa: parse `IPAddress`, dùng `IPAddress.IsLoopback` (sau `MapToIPv4` nếu là mapped) và chặn `Any`; với tên miền thì kiểm sau khi resolve, hoặc ghi rõ trong doc là không chặn.
 - Ngày ghi: 2026-11-30
 
-### [Vừa] Một lỗi nhận datagram ở egress làm sập cả phiên UDP ASSOCIATE
-
-- Vấn đề: `_UdpTargetToClientPumpAsync` `return` ở mọi exception của `egress.ReceiveAsync`, và `WhenAny` đóng luôn phiên. Lỗi xảy ra trong dùng bình thường: (1) `LocalProxySource.UdpTunnel` trên Windows nhận ICMP port unreachable thì lần `ReceiveAsync` sau ném `SocketException` ConnectionReset (không tắt `SIO_UDP_CONNRESET`); (2) `Socks5ProxySource.UdpTunnel.ReceiveAsync` gọi `Socks5_UdpDatagram.Parse` không bắt, một datagram dị dạng/FRAG≠0 từ relay ném ra ngoài.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs:389`, `src/TqkLibrary.Proxy/ProxySources/LocalProxySource.UdpTunnel.cs:74`, `src/TqkLibrary.Proxy/ProxySources/Socks5ProxySource.UdpTunnel.cs:105`
-- Vì sao: gửi một gói tới cổng UDP đóng (thường gặp với DNS/QUIC) là mất toàn bộ association. Sửa: `IOControl(-1744830452, new byte[4], null)` trên Windows cho socket UDP; bỏ qua (log) datagram hỏng và `SocketException` ConnectionReset rồi lặp tiếp.
-- Ngày ghi: 2026-11-30
-
 ### [Vừa] `ReverseConnectSource.ConnectAsync` chờ data channel vô hạn
 
 - Vấn đề: sau khi gửi `OpenConnect`, `await pending.DataStreamTcs.Task` không có timeout; token truyền vào từ server SOCKS/HTTP là token sống cả đời `ProxyServer`. Client reverse không trả lời (bản cũ, handler treo, data channel bị firewall chặn) thì kết nối của người dùng treo mãi và pending không được dọn. `ReverseUdpAssociateSource.GetStreamAsync` cũng vậy.

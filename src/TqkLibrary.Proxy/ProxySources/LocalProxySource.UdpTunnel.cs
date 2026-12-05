@@ -31,6 +31,7 @@ namespace TqkLibrary.Proxy.ProxySources
 
                 IPEndPoint listen = await _proxySource.GetListenEndPointAsync(cancellationToken);
                 _udp = new UdpClient(listen);
+                DisableUdpConnectionReset(_udp.Client);
 
                 IPEndPoint local = (IPEndPoint)_udp.Client.LocalEndPoint!;
                 IPAddress responseIp = await _proxySource.GetResponseIPAddressAsync(cancellationToken);
@@ -86,6 +87,19 @@ namespace TqkLibrary.Proxy.ProxySources
 
             public virtual Task<Stream> GetStreamAsync(CancellationToken cancellationToken = default)
                 => throw new NotSupportedException("UDP source does not expose a stream — use SendAsync/ReceiveAsync.");
+
+            // Windows reports an ICMP port unreachable for an earlier send as ConnectionReset on the
+            // next receive (SIO_UDP_CONNRESET). For a relay socket talking to many destinations that
+            // is noise, not a failure of the socket, so it is switched off.
+            internal static void DisableUdpConnectionReset(Socket socket)
+            {
+#if NET5_0_OR_GREATER || NETSTANDARD
+                if (!System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows)) return;
+#endif
+                const int SIO_UDP_CONNRESET = -1744830452;
+                try { socket.IOControl(SIO_UDP_CONNRESET, new byte[4], null); }
+                catch { /* not supported on this platform: the pump tolerates ConnectionReset anyway */ }
+            }
 
             protected override void Dispose(bool isDisposing)
             {

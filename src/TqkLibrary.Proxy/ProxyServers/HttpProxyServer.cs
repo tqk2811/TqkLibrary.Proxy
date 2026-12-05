@@ -66,7 +66,7 @@ namespace TqkLibrary.Proxy.ProxyServers
 
                 BaseUserInfo userInfo = new BaseUserInfo(clientEndPoint, tunnelId);
 
-                if ("basic".Equals(_client_HeaderParse.ProxyAuthorization?.Scheme?.ToLower(), StringComparison.OrdinalIgnoreCase))
+                if ("basic".Equals(_client_HeaderParse.ProxyAuthorization?.Scheme, StringComparison.OrdinalIgnoreCase))
                 {
                     if (string.IsNullOrWhiteSpace(_client_HeaderParse?.ProxyAuthorization?.Parameter))
                         throw new InvalidOperationException($"ProxyAuthorization Parameter is empty");

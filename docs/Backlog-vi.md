@@ -33,7 +33,7 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 ### D6. Phía server TqkLibrary.Proxy (chỉ `ProxyDivert.Cli --self-host-port`)
 
 - **Vấn đề:** còn 4 mục (6 mục đã sửa trong `fix/wave2`, 3 mục trong `fix/backlog-bugs`). Test có sẵn ở `src/TestProxy/ServerTest/HttpProxyServerForwardingTest.cs` và `Socks5FailureReplyTest.cs`.
-  - **Vừa**, nhánh 1xx: `_ResponseCanHaveBody` ([HttpProxyServer.cs:245-250](../src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs#L245-L250)) coi 1xx là response không body và kết thúc `_HttpTransfer`; `source_stream` bị dispose trước khi origin gửi response thật, nên client gửi `Expect: 100-continue` mất response. Gặp 1xx thì đọc tiếp response kế trên cùng upstream.
+  - **Vừa**, nhánh 1xx: `_ResponseCanHaveBody` ([HttpProxyServer.cs:245-250](../src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs#L245-L250)) coi 1xx là response không body và kết thúc `_HttpTransfer`; `source_stream` bị dispose trước khi origin gửi response thật, nên client gửi `Expect: 100-continue` mất response. Gặp 1xx thì đọc tiếp response kế trên cùng upstream. Bổ sung 2026-12-06 (proxy không xử lý `Expect: 100-continue` ở cả hai phía): nhánh từ chối 403/407 vẫn đứng đọc body trong `_DiscardRequestBodyAsync` (~dòng 130) trong khi client đang chờ `100 Continue` mới gửi body, nên treo tới timeout; nhánh forward (`_HttpTransfer` ~dòng 187-215) coi `100 Continue` của origin là response cuối, response thật bị lệch sang request kế trên kết nối keep-alive.
   - **Vừa**, BIND thiếu reply thứ hai cả hai phía: `Socks5ProxyServer`, `Socks4ProxyServer` và `Socks5ProxySource.BindTunnel`. ProxyDivert không dùng BIND ở đường nào và không có cách kiểm thật ngoài tự viết cả hai đầu nên chưa làm; cần sửa đồng bộ cả ba.
   - **Vừa**, `PreReadAsync` đọc tới khi một lượt không thêm byte ([PreReadStream.cs](../src/TqkLibrary.Proxy/StreamHelpers/PreReadStream.cs), `PreReadAsync` dòng 17, `PreReadLineAsync` dòng 53): peer gửi vài byte không CRLF rồi im thì `PreReadLineAsync` chờ vô hạn; `tcpClient.ReceiveTimeout` ([ProxyServer.cs:208](../src/TqkLibrary.Proxy/ProxyServer.cs#L208)) không áp cho `ReadAsync`, nên slowloris giữ slot. Cần timeout riêng cho giai đoạn nhận diện giao thức. Nhánh SOCKS không chạm (nhận diện bằng 1 byte).
   - **Thấp**, input SOCKS5 dị dạng ném exception thay vì reply (NMETHODS=0, domain length=0, VER không kiểm): [Socks5ProxyServer.cs](../src/TqkLibrary.Proxy/ProxyServers/Socks5ProxyServer.cs), [Socks5_DSTADDR.cs](../src/TqkLibrary.Proxy/Helpers/Socks5_DSTADDR.cs).
@@ -159,4 +159,11 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vấn đề: `_HttpTransfer` coi request chưa có `Host` nếu không dòng nào bắt đầu bằng `"host: "`; header hợp lệ `Host:example.com` (không dấu cách) thì proxy thêm một dòng `Host` thứ hai, origin có thể trả 400 (RFC 7230 cấm hai `Host`).
 - Vị trí: `src/TqkLibrary.Proxy/ProxyServers/HttpProxyServer.cs:165`
 - Vì sao: nên dựa vào `HeaderRequestParse.Host` (đã parse theo tên header) thay vì so chuỗi.
+- Ngày ghi: 2026-12-06
+
+### [Thấp] `PreReadStream.ShutdownSend` không làm gì khi stream không cài `IHalfClosableStream`
+
+- Vấn đề: khi stream do `StreamHandlerAsync` trả về (SslStream hoặc stream tuỳ biến) không cài `IHalfClosableStream`, `PreReadStream.ShutdownSend` không làm gì, nên tunnel không half-close được và treo tới khi client đóng, như trước khi có half-close.
+- Vị trí: `src/TqkLibrary.Proxy/StreamHelpers/PreReadStream.cs`
+- Vì sao: cần quyết định có thêm cơ chế half-close cho SslStream (vd `SslStream.ShutdownAsync` gửi close_notify) hoặc yêu cầu stream tuỳ biến cài `IHalfClosableStream`.
 - Ngày ghi: 2026-12-06

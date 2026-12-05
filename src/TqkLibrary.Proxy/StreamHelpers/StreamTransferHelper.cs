@@ -160,7 +160,7 @@ namespace TqkLibrary.Proxy.StreamHelpers
         }
 
 #if NET6_0_OR_GREATER
-        static Socket? SocketOf(NetworkStream stream) => stream.Socket;
+        internal static Socket? SocketOf(NetworkStream stream) => stream.Socket;
 #else
         /// <remarks>
         /// <c>NetworkStream.Socket</c> only became public in .NET Core 3.0. On the frameworks this
@@ -170,7 +170,7 @@ namespace TqkLibrary.Proxy.StreamHelpers
         static readonly System.Reflection.PropertyInfo? _networkStreamSocket = typeof(NetworkStream)
             .GetProperty("Socket", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
-        static Socket? SocketOf(NetworkStream stream)
+        internal static Socket? SocketOf(NetworkStream stream)
         {
             try { return _networkStreamSocket?.GetValue(stream) as Socket; }
             catch { return null; }

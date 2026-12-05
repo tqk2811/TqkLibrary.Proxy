@@ -119,13 +119,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 
 ## Đợt rà sâu 2026-11-30
 
-### [Vừa] Half-close về phía client là no-op vì stream client luôn là `PreReadStream`, tunnel treo khi đích đóng trước
-
-- Vấn đề: `ProxyServer` luôn bọc stream client trong `PreReadStream` rồi đưa vào các server; `StreamTransferHelper.HalfClose` chỉ biết `NetworkStream` hoặc `IHalfClosableStream`, mà `PreReadStream` không phải cả hai, và không server nào gọi `ShutdownSendWith`. Khi đích gửi FIN (vd response close-delimited, server đóng sau `close_notify`), chiều đích→client kết thúc nhưng client không nhận FIN, chiều client→đích vẫn chờ đọc, tunnel và slot treo tới khi client tự đóng.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServer.cs:219`, `src/TqkLibrary.Proxy/StreamHelpers/StreamTransferHelper.cs:146`, `src/TqkLibrary.Proxy/StreamHelpers/StreamTransferHelper.cs:156`
-- Vì sao: nguyên nhân cụ thể của một phần E6.7. Sửa: cho `PreReadStream` cài `IHalfClosableStream` (chuyển xuống base stream, cuối cùng là `Socket.Shutdown(Send)`), hoặc server truyền `ShutdownSendWith` với socket của `TcpClient`.
-- Ngày ghi: 2026-11-30
-
 ### [Thấp] Bộ lọc loopback mặc định không kiểm tên miền trỏ về máy local
 
 - Vấn đề: phần địa chỉ literal đã sửa (2026-12-06: chặn cả 127.0.0.0/8, `0.0.0.0`, `::`, IPv4-mapped loopback, `localhost.`, `*.localhost`). Còn lọt: tên miền trỏ về 127.x (vd `localtest.me`); SOCKS4a resolve tên rồi nối tới IP mà không lọc lại IP.

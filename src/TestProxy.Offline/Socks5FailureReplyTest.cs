@@ -93,6 +93,43 @@ namespace TestProxy.Offline
             Assert.AreEqual(0x5B, reply[1], "expected the SOCKS4 'rejected or failed' reply");
         }
 
+        // The destination finishing first must reach the client as a FIN; the client wrapper
+        // (PreReadStream) used to swallow the half-close and the tunnel hung until the client closed.
+        [TestMethod]
+        public async Task The_destination_closing_first_reaches_the_client_as_end_of_stream()
+        {
+            using var origin = new TcpListener(IPAddress.Loopback, 0);
+            origin.Start();
+            int originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+            Task serve = Task.Run(async () =>
+            {
+                using TcpClient c = await origin.AcceptTcpClientAsync();
+                await c.GetStream().WriteAsync(new byte[] { 0x42 });
+                c.Client.Shutdown(SocketShutdown.Send);
+                await Task.Delay(3000);   // keeps its receiving side open, like a server after close_notify
+            });
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, _proxy!.IPEndPoint!.Port);
+            using NetworkStream stream = client.GetStream();
+
+            await GreetAsync(stream);
+            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00, 0x01, 127, 0, 0, 1, (byte)(originPort >> 8), (byte)originPort });
+            await stream.FlushAsync();
+            byte[] reply = await ReadExactlyAsync(stream, 10);
+            Assert.AreEqual((byte)Socks5_STATUS.RequestGranted, reply[1]);
+
+            byte[] data = await ReadExactlyAsync(stream, 1);
+            Assert.AreEqual(0x42, data[0]);
+
+            byte[] buffer = new byte[1];
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            int read;
+            try { read = await stream.ReadAsync(buffer, 0, 1, deadline.Token); }
+            catch (OperationCanceledException) { read = -1; }
+            Assert.AreEqual(0, read, "the client never got the FIN");
+        }
+
         // ATYP 0x04 carries an IPv6 literal, and a URI needs it in brackets or its colons read as
         // the port separator. Building it without them threw before the connection was attempted,
         // so the server could not carry an IPv6 CONNECT at all.

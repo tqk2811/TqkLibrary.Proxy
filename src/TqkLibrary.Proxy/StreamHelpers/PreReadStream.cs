@@ -1,9 +1,11 @@
-﻿using System.Text;
+﻿using System.Net.Sockets;
+using System.Text;
+using TqkLibrary.Proxy.Interfaces;
 using TqkLibrary.Streams;
 
 namespace TqkLibrary.Proxy.StreamHelpers
 {
-    public class PreReadStream : BaseInheritStream
+    public class PreReadStream : BaseInheritStream, IHalfClosableStream
     {
         byte[]? _preReadBuffer;
         int _preReadOffset;
@@ -12,6 +14,19 @@ namespace TqkLibrary.Proxy.StreamHelpers
 
         public PreReadStream(Stream baseStream, bool disposeBaseStream = true) : base(baseStream, disposeBaseStream)
         {
+        }
+
+        /// <summary>
+        /// Passes a half-close down to the connection underneath. ProxyServer wraps every client
+        /// stream in a PreReadStream, so without this the relay never sent the client a FIN when
+        /// the destination finished first, and the tunnel hung until the client closed.
+        /// </summary>
+        public void ShutdownSend()
+        {
+            if (_baseStream is IHalfClosableStream halfClosable)
+                halfClosable.ShutdownSend();
+            else if (_baseStream is NetworkStream networkStream)
+                StreamTransferHelper.SocketOf(networkStream)?.Shutdown(SocketShutdown.Send);
         }
 
         public async Task<byte[]> PreReadAsync(int count, CancellationToken cancellationToken = default)

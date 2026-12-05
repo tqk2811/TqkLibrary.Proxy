@@ -149,27 +149,6 @@ Phần lớn mục chuyển từ backlog của app ProxyDivert ngày 2026-11-08.
 - Vì sao: stream đích rò nếu `IBindSource.Dispose` không tự đóng nó.
 - Ngày ghi: 2026-11-30
 
-### [Vừa] `ProxyServer.Dispose` gọi lại sẽ ném, finalizer chạm object managed
-
-- Vấn đề: `_ShutdownCurrentConnection(false)` dispose CTS mà không thay mới; lần `Dispose` thứ hai gọi `Cancel()` trên CTS đã dispose và ném `ObjectDisposedException`, connection đang chạy đọc `_CancellationToken` cũng ném. Finalizer `~ProxyServer` gọi `StopListen`/`Cancel` trên object managed từ finalizer thread.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServer.cs:109`, `src/TqkLibrary.Proxy/ProxyServer.cs:118`, `src/TqkLibrary.Proxy/ProxyServer.cs:154`
-- Vì sao: thêm cờ `_disposed`, bỏ finalizer (không có tài nguyên unmanaged trực tiếp).
-- Ngày ghi: 2026-11-30
-
-### [Thấp] Setter `ReceiveTimeout`/`SendTimeout` kiểm tra giá trị cũ thay vì `value`
-
-- Vấn đề: điều kiện `if (_ReceiveTimeout < 0)` / `if (_SendTimeout < 0)` xét field cũ nên giá trị âm vẫn được nhận; exception dùng `IndexOutOfRangeException` thay vì `ArgumentOutOfRangeException`.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServer.cs:53`, `src/TqkLibrary.Proxy/ProxyServer.cs:64`
-- Vì sao: validate sai, lỗi chỉ lộ khi gán vào `TcpClient`.
-- Ngày ghi: 2026-11-30
-
-### [Thấp] Vòng accept quay liên tục khi lỗi lặp lại
-
-- Vấn đề: `catch (Exception)` trong `_MainLoopListen` chỉ log rồi lặp ngay; lỗi bền (vd hết file descriptor) làm vòng lặp chiếm CPU và ngập log Critical.
-- Vị trí: `src/TqkLibrary.Proxy/ProxyServer.cs:189`
-- Vì sao: thêm delay ngắn/backoff sau lỗi.
-- Ngày ghi: 2026-11-30
-
 ### [Thấp] `ProxyCredential` không chấp nhận mật khẩu rỗng, SOCKS5 user/pass rỗng làm rớt kết nối
 
 - Vấn đề: constructor ném `ArgumentNullException` khi password rỗng/khoảng trắng; ở luồng RFC 1929 điều này xảy ra trước khi gửi status, client nhận kết nối bị cắt thay vì reply 0x01.

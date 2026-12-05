@@ -50,7 +50,7 @@ namespace TqkLibrary.Proxy
             get { return _ReceiveTimeout; }
             set
             {
-                if (_ReceiveTimeout < 0) throw new IndexOutOfRangeException($"{nameof(ReceiveTimeout)} must be >= 0");
+                if (value < 0) throw new ArgumentOutOfRangeException(nameof(value), $"{nameof(ReceiveTimeout)} must be >= 0");
                 _ReceiveTimeout = value;
             }
         }
@@ -61,7 +61,7 @@ namespace TqkLibrary.Proxy
             get { return _SendTimeout; }
             set
             {
-                if (_SendTimeout < 0) throw new IndexOutOfRangeException($"{nameof(_SendTimeout)} must be >= 0");
+                if (value < 0) throw new ArgumentOutOfRangeException(nameof(value), $"{nameof(SendTimeout)} must be >= 0");
                 _SendTimeout = value;
             }
         }
@@ -106,17 +106,12 @@ namespace TqkLibrary.Proxy
         {
 
         }
-        ~ProxyServer()
-        {
-            Dispose(false);
-        }
+        // No finalizer: ProxyServer owns no unmanaged resource directly, and a finalizer would
+        // touch managed objects (listener, CTS) from the finalizer thread.
+        int _disposed = 0;
         public void Dispose()
         {
-            Dispose(true);
-            GC.SuppressFinalize(this);
-        }
-        void Dispose(bool disposing)
-        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             StopListen();
             _ShutdownCurrentConnection(false);
 #if NET8_0_OR_GREATER
@@ -155,9 +150,15 @@ namespace TqkLibrary.Proxy
         {
             lock (_lock_cancellationToken)
             {
-                _cancellationTokenSource?.Cancel();
-                _cancellationTokenSource?.Dispose();
-                if (createNewCancellationToken) _cancellationTokenSource = new CancellationTokenSource();
+                _cancellationTokenSource.Cancel();
+                if (createNewCancellationToken)
+                {
+                    _cancellationTokenSource.Dispose();
+                    _cancellationTokenSource = new CancellationTokenSource();
+                }
+                // On Dispose the canceled CTS is kept (not disposed): connections still running read
+                // _CancellationToken, and Token on a disposed CTS throws ObjectDisposedException.
+                // A CTS without CancelAfter holds no timer, so leaving it undisposed leaks nothing.
             }
         }
 
@@ -189,6 +190,8 @@ namespace TqkLibrary.Proxy
                 catch (Exception ex)
                 {
                     _logger?.LogCritical(ex, "Accept loop failed");
+                    // Back off so a persistent failure (e.g. out of file descriptors) does not spin the CPU and flood the log.
+                    try { await Task.Delay(100).ConfigureAwait(false); } catch { }
                 }
             }
         }

@@ -66,7 +66,7 @@ namespace TqkLibrary.Proxy.ProxySources
                 // Wrapped only once CONNECT is through: the request above is the proxy's business,
                 // the bytes from here on are the tunnel's.
                 if (_proxySource.TlsHandshakeChunkSize > 0)
-                    _stream = new TlsHandshakeChunkingStream(_stream!, _proxySource.TlsHandshakeChunkSize, _tcpClient.Client);
+                    _stream = new TlsHandshakeChunkingStream(_stream!, _proxySource.TlsHandshakeChunkSize, _tcpClient.Client, splitMode: _proxySource.TlsSplitMode);
             }
 
 

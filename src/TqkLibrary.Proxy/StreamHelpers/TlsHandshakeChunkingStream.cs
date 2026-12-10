@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using TqkLibrary.Proxy.Enums;
 using TqkLibrary.Proxy.Interfaces;
 using TqkLibrary.Streams;
 
@@ -7,7 +8,11 @@ namespace TqkLibrary.Proxy.StreamHelpers
 {
     /// <summary>
     /// Write-side decorator for a TLS connection that hides the server name of the ClientHello
-    /// from a DPI box: the first record, when it is a ClientHello carrying an SNI, is re-framed into
+    /// from a DPI box. With <see cref="TlsSplitMode.TcpSegments"/> (the default) the first record,
+    /// when it is a ClientHello carrying an SNI, is left as it is but written in pieces — the bytes
+    /// before the host name, the host name <c>chunkSize</c> bytes per write, the bytes after it —
+    /// each flushed on its own so the name is spread over several TCP segments. With
+    /// <see cref="TlsSplitMode.TlsRecords"/> the record is instead re-framed into
     /// several TLS records — everything before the host name in one, the host name
     /// <c>chunkSize</c> bytes per record, everything after it in one — and each record goes out
     /// in its own write. A server has to put a handshake message split over records back together
@@ -33,6 +38,7 @@ namespace TqkLibrary.Proxy.StreamHelpers
         const int MaxRecordBodyLength = 16384 + 256;
 
         readonly int _chunkSize;
+        readonly TlsSplitMode _splitMode;
         readonly Socket? _socket;
         readonly bool _socketNoDelay;
 
@@ -40,11 +46,14 @@ namespace TqkLibrary.Proxy.StreamHelpers
         readonly List<byte> _firstRecord = new List<byte>();
         bool _passthrough;
 
-        public TlsHandshakeChunkingStream(Stream baseStream, int chunkSize, Socket? socket = null, bool disposeBaseStream = true)
+        public TlsHandshakeChunkingStream(Stream baseStream, int chunkSize, Socket? socket = null, bool disposeBaseStream = true,
+            TlsSplitMode splitMode = TlsSplitMode.TcpSegments)
             : base(baseStream, disposeBaseStream)
         {
             if (chunkSize <= 0) throw new ArgumentOutOfRangeException(nameof(chunkSize));
+            if (!Enum.IsDefined(typeof(TlsSplitMode), splitMode)) throw new ArgumentOutOfRangeException(nameof(splitMode));
             _chunkSize = chunkSize;
+            _splitMode = splitMode;
             _socket = socket;
             if (socket is not null)
             {
@@ -55,6 +64,9 @@ namespace TqkLibrary.Proxy.StreamHelpers
 
         /// <summary>True once the first record is out and writes go straight through.</summary>
         public bool IsPassthrough => _passthrough;
+
+        /// <summary>How the ClientHello is broken up.</summary>
+        public TlsSplitMode SplitMode => _splitMode;
 
         public override void Write(byte[] buffer, int offset, int count)
         {
@@ -153,7 +165,9 @@ namespace TqkLibrary.Proxy.StreamHelpers
             byte[] record = _firstRecord.ToArray();
             _firstRecord.Clear();
             _passthrough = true;
-            return SplitAroundServerName(record, _chunkSize);
+            return _splitMode == TlsSplitMode.TlsRecords
+                ? SplitAroundServerName(record, _chunkSize)
+                : SplitWritesAroundServerName(record, _chunkSize);
         }
 
         void Take(byte[] buffer, ref int offset, ref int count, int take)
@@ -162,6 +176,38 @@ namespace TqkLibrary.Proxy.StreamHelpers
                 _firstRecord.Add(buffer[offset + i]);
             offset += take;
             count -= take;
+        }
+
+        /// <summary>
+        /// Cuts one handshake record, unchanged, into the pieces to write one by one: the bytes up
+        /// to the SNI host name (record header included), the host name in pieces of
+        /// <paramref name="chunkSize"/> bytes, and the bytes after it. Put back together they are
+        /// the record exactly. A record that is not a ClientHello, or has no host name to be
+        /// found, comes back as one piece.
+        /// </summary>
+        public static List<byte[]> SplitWritesAroundServerName(byte[] record, int chunkSize)
+        {
+            if (chunkSize <= 0) throw new ArgumentOutOfRangeException(nameof(chunkSize));
+            byte[] body = new byte[record.Length - RecordHeaderLength];
+            Buffer.BlockCopy(record, RecordHeaderLength, body, 0, body.Length);
+            if (!TryFindServerName(body, out int nameStart, out int nameLength))
+                return new List<byte[]> { record };
+
+            int start = RecordHeaderLength + nameStart;
+            List<byte[]> pieces = new List<byte[]>();
+            void Add(int from, int length)
+            {
+                if (length <= 0) return;
+                byte[] piece = new byte[length];
+                Buffer.BlockCopy(record, from, piece, 0, length);
+                pieces.Add(piece);
+            }
+
+            Add(0, start);
+            for (int i = 0; i < nameLength; i += chunkSize)
+                Add(start + i, Math.Min(chunkSize, nameLength - i));
+            Add(start + nameLength, record.Length - start - nameLength);
+            return pieces;
         }
 
         /// <summary>

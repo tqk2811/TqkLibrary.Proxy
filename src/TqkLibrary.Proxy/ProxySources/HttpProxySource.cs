@@ -35,6 +35,12 @@ namespace TqkLibrary.Proxy.ProxySources
         }
         int _tlsHandshakeChunkSize;
         /// <summary>
+        /// How the ClientHello is broken up when <see cref="TlsHandshakeChunkSize"/> is above 0:
+        /// <see cref="Enums.TlsSplitMode.TcpSegments"/> (the default) keeps it one TLS record and only
+        /// splits the writes, <see cref="Enums.TlsSplitMode.TlsRecords"/> re-frames it into several records.
+        /// </summary>
+        public Enums.TlsSplitMode TlsSplitMode { get; set; } = Enums.TlsSplitMode.TcpSegments;
+        /// <summary>
         /// Construct from a <c>http(s)://[user:pass@]host:port</c> URI. <paramref name="proxy"/> host may be a domain, IPv4, or IPv6 literal (in brackets).
         /// </summary>
         public HttpProxySource(Uri proxy, ILoggerFactory? loggerFactory = null)

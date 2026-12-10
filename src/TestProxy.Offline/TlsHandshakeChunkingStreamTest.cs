@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using TqkLibrary.Proxy.Enums;
 using TqkLibrary.Proxy.Interfaces;
 using TqkLibrary.Proxy.ProxySources;
 using TqkLibrary.Proxy.StreamHelpers;
@@ -8,8 +9,9 @@ using TqkLibrary.Proxy.StreamHelpers;
 namespace TestProxy.Offline
 {
     /// <summary>
-    /// The ClientHello is re-framed into several TLS records around the SNI host name and every
-    /// byte after it is passed through as it came. Writes are checked on a recording stream, since
+    /// The ClientHello is split around the SNI host name — over writes of one unchanged record
+    /// (<see cref="TlsSplitMode.TcpSegments"/>, the default) or into several TLS records
+    /// (<see cref="TlsSplitMode.TlsRecords"/>) — and every byte after it is passed through as it came. Writes are checked on a recording stream, since
     /// loopback can merge segments on the receive side.
     /// </summary>
     [TestClass]
@@ -89,7 +91,7 @@ namespace TestProxy.Offline
         {
             byte[] hello = ClientHelloRecord(Host);
             RecordingStream inner = new RecordingStream();
-            using TlsHandshakeChunkingStream stream = new TlsHandshakeChunkingStream(inner, chunkSize);
+            using TlsHandshakeChunkingStream stream = new TlsHandshakeChunkingStream(inner, chunkSize, splitMode: TlsSplitMode.TlsRecords);
 
             await stream.WriteAsync(hello, 0, hello.Length);
             Assert.IsTrue(stream.IsPassthrough);
@@ -106,11 +108,91 @@ namespace TestProxy.Offline
         }
 
         [TestMethod]
+        [DataRow(1)]
+        [DataRow(2)]
+        [DataRow(4)]
+        public async Task TcpSegments_KeepsTheRecordByteForByte_InWritesSplitAroundTheHost(int chunkSize)
+        {
+            byte[] hello = ClientHelloRecord(Host);
+            RecordingStream inner = new RecordingStream();
+            using TlsHandshakeChunkingStream stream = new TlsHandshakeChunkingStream(inner, chunkSize);
+            Assert.AreEqual(TlsSplitMode.TcpSegments, stream.SplitMode);
+
+            await stream.WriteAsync(hello, 0, hello.Length);
+            await stream.WriteAsync(ApplicationData, 0, ApplicationData.Length);
+            Assert.IsTrue(stream.IsPassthrough);
+
+            int nameStart = 5 + IndexOf(hello.Skip(5).ToArray(), Encoding.ASCII.GetBytes(Host));
+            int pieces = (Host.Length + chunkSize - 1) / chunkSize;
+            Assert.AreEqual(1 + pieces + 1 + 1, inner.Writes.Count); // before, host pieces, after, app data
+            Assert.AreEqual(nameStart, inner.Writes[0].Length);
+            byte[][] hostWrites = inner.Writes.Skip(1).Take(pieces).ToArray();
+            Assert.IsTrue(hostWrites.All(x => x.Length <= chunkSize));
+            Assert.AreEqual(Host, Encoding.ASCII.GetString(hostWrites.SelectMany(x => x).ToArray()));
+            CollectionAssert.AreEqual(hello.Concat(ApplicationData).ToArray(), inner.Writes.SelectMany(x => x).ToArray());
+        }
+
+        [TestMethod]
+        public void TcpSegments_SyncWritesAndHeldRecord_SplitTheSameWay()
+        {
+            byte[] hello = ClientHelloRecord(Host);
+            RecordingStream inner = new RecordingStream();
+            using TlsHandshakeChunkingStream stream = new TlsHandshakeChunkingStream(inner, 3, splitMode: TlsSplitMode.TcpSegments);
+
+            stream.Write(hello, 0, 10);
+            Assert.AreEqual(0, inner.Writes.Count);
+            stream.Write(hello.AsSpan(10));
+
+            Assert.AreEqual(1 + 4 + 1, inner.Writes.Count); // before, "exa" "mpl" "e.c" "om", after
+            CollectionAssert.AreEqual(hello, inner.Writes.SelectMany(x => x).ToArray());
+        }
+
+        [TestMethod]
+        public void SplitWritesAroundServerName_WithoutSni_IsOnePiece()
+        {
+            byte[] record = { 0x16, 0x03, 0x01, 0x00, 0x04, 0x02, 0x00, 0x00, 0x00 };
+            List<byte[]> pieces = TlsHandshakeChunkingStream.SplitWritesAroundServerName(record, 1);
+            Assert.AreEqual(1, pieces.Count);
+            CollectionAssert.AreEqual(record, pieces[0]);
+        }
+
+        [TestMethod]
+        public async Task TcpSegments_Direct_TheServerGetsTheRecordUnchanged()
+        {
+            using TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            byte[] hello = ClientHelloRecord(Host);
+            Task<byte[]> server = Task.Run(async () =>
+            {
+                using TcpClient client = await listener.AcceptTcpClientAsync();
+                return await ReadExactAsync(client.GetStream(), hello.Length);
+            });
+
+            LocalProxySource source = new LocalProxySource { TlsHandshakeChunkSize = 2 };
+            Assert.AreEqual(TlsSplitMode.TcpSegments, source.TlsSplitMode);
+            using IConnectSource tunnel = await source.GetConnectSourceAsync(Guid.NewGuid());
+            await tunnel.ConnectAsync(new Uri($"tcp://{listener.LocalEndpoint}"));
+            TlsHandshakeChunkingStream stream = (TlsHandshakeChunkingStream)await tunnel.GetStreamAsync();
+            Assert.AreEqual(TlsSplitMode.TcpSegments, stream.SplitMode);
+
+            await stream.WriteAsync(hello, 0, hello.Length);
+
+            CollectionAssert.AreEqual(hello, await server);
+        }
+
+        static int IndexOf(byte[] haystack, byte[] needle)
+        {
+            for (int i = 0; i + needle.Length <= haystack.Length; i++)
+                if (haystack.Skip(i).Take(needle.Length).SequenceEqual(needle)) return i;
+            return -1;
+        }
+
+        [TestMethod]
         public async Task RecordSpreadOverWrites_IsHeldUntilComplete_AndWhatFollowsPassesThrough()
         {
             byte[] hello = ClientHelloRecord(Host);
             RecordingStream inner = new RecordingStream();
-            using TlsHandshakeChunkingStream stream = new TlsHandshakeChunkingStream(inner, 2);
+            using TlsHandshakeChunkingStream stream = new TlsHandshakeChunkingStream(inner, 2, splitMode: TlsSplitMode.TlsRecords);
 
             await stream.WriteAsync(hello, 0, 3); // part of the header
             await stream.WriteAsync(hello, 3, 20);
@@ -154,7 +236,9 @@ namespace TestProxy.Offline
         }
 
         [TestMethod]
-        public async Task RealTlsServer_AcceptsTheSplitClientHello()
+        [DataRow(TlsSplitMode.TcpSegments)]
+        [DataRow(TlsSplitMode.TlsRecords)]
+        public async Task RealTlsServer_AcceptsTheSplitClientHello(TlsSplitMode splitMode)
         {
             // Byte comparisons cannot say a server takes a ClientHello split over records; a real
             // TLS stack on the other end can.
@@ -179,7 +263,7 @@ namespace TestProxy.Offline
                 return Encoding.ASCII.GetString(buffer);
             });
 
-            LocalProxySource source = new LocalProxySource { TlsHandshakeChunkSize = 2 };
+            LocalProxySource source = new LocalProxySource { TlsHandshakeChunkSize = 2, TlsSplitMode = splitMode };
             using IConnectSource tunnel = await source.GetConnectSourceAsync(Guid.NewGuid());
             await tunnel.ConnectAsync(new Uri($"tcp://{listener.LocalEndpoint}"));
             using var client = new System.Net.Security.SslStream(await tunnel.GetStreamAsync(), false, (_, _, _, _) => true);
@@ -210,7 +294,7 @@ namespace TestProxy.Offline
         {
             byte[] hello = ClientHelloRecord(Host);
             RecordingStream inner = new RecordingStream();
-            using TlsHandshakeChunkingStream stream = new TlsHandshakeChunkingStream(inner, 3);
+            using TlsHandshakeChunkingStream stream = new TlsHandshakeChunkingStream(inner, 3, splitMode: TlsSplitMode.TlsRecords);
 
             stream.Write(hello, 0, 10);
             stream.Write(hello.AsSpan(10));
@@ -303,9 +387,9 @@ namespace TestProxy.Offline
             IPEndPoint endPoint = (IPEndPoint)listener.LocalEndpoint;
             IProxySource source = protocol switch
             {
-                "socks4" => new Socks4ProxySource(endPoint) { TlsHandshakeChunkSize = 3 },
-                "socks5" => new Socks5ProxySource(endPoint) { TlsHandshakeChunkSize = 3 },
-                _ => new HttpProxySource(new Uri($"http://{endPoint}")) { TlsHandshakeChunkSize = 3 },
+                "socks4" => new Socks4ProxySource(endPoint) { TlsHandshakeChunkSize = 3, TlsSplitMode = TlsSplitMode.TlsRecords },
+                "socks5" => new Socks5ProxySource(endPoint) { TlsHandshakeChunkSize = 3, TlsSplitMode = TlsSplitMode.TlsRecords },
+                _ => new HttpProxySource(new Uri($"http://{endPoint}")) { TlsHandshakeChunkSize = 3, TlsSplitMode = TlsSplitMode.TlsRecords },
             };
             using IConnectSource tunnel = await source.GetConnectSourceAsync(Guid.NewGuid());
             await tunnel.ConnectAsync(new Uri("tcp://example.com:443"));
@@ -334,7 +418,7 @@ namespace TestProxy.Offline
                 return await ReadExactAsync(client.GetStream(), wireLength);
             });
 
-            LocalProxySource source = new LocalProxySource { TlsHandshakeChunkSize = 2 };
+            LocalProxySource source = new LocalProxySource { TlsHandshakeChunkSize = 2, TlsSplitMode = TlsSplitMode.TlsRecords };
             using IConnectSource tunnel = await source.GetConnectSourceAsync(Guid.NewGuid());
             await tunnel.ConnectAsync(new Uri($"tcp://{listener.LocalEndpoint}"));
             Stream stream = await tunnel.GetStreamAsync();

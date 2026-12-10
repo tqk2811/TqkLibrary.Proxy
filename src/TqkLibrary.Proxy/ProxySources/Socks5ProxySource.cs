@@ -78,6 +78,12 @@ namespace TqkLibrary.Proxy.ProxySources
             set => _tlsHandshakeChunkSize = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
         }
         int _tlsHandshakeChunkSize;
+        /// <summary>
+        /// How the ClientHello is broken up when <see cref="TlsHandshakeChunkSize"/> is above 0:
+        /// <see cref="Enums.TlsSplitMode.TcpSegments"/> (the default) keeps it one TLS record and only
+        /// splits the writes, <see cref="Enums.TlsSplitMode.TlsRecords"/> re-frames it into several records.
+        /// </summary>
+        public Enums.TlsSplitMode TlsSplitMode { get; set; } = Enums.TlsSplitMode.TcpSegments;
 
         // No address family setting: the destination goes to the upstream as a name and the upstream
         // resolves it, so there is nothing here to keep AAAA records out of.

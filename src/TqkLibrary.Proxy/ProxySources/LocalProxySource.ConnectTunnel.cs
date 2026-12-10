@@ -127,7 +127,7 @@ namespace TqkLibrary.Proxy.ProxySources
                 }
 
                 if (_proxySource.TlsHandshakeChunkSize > 0)
-                    _stream = new TlsHandshakeChunkingStream(_stream, _proxySource.TlsHandshakeChunkSize, _tcpClient.Client);
+                    _stream = new TlsHandshakeChunkingStream(_stream, _proxySource.TlsHandshakeChunkSize, _tcpClient.Client, splitMode: _proxySource.TlsSplitMode);
             }
 
             public virtual Task<Stream> GetStreamAsync(CancellationToken cancellationToken = default)

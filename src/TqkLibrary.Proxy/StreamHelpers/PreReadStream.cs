@@ -114,6 +114,10 @@ namespace TqkLibrary.Proxy.StreamHelpers
             }
         }
 
+        // Without this Stream.WriteAsync blocks a pool thread in the synchronous Write.
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => _baseStream.WriteAsync(buffer, offset, count, cancellationToken);
+
 #if NET6_0_OR_GREATER
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {

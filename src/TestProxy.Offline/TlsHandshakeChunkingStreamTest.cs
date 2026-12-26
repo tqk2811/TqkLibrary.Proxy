@@ -487,6 +487,40 @@ namespace TestProxy.Offline
             return buffer;
         }
 
+        /// <summary>
+        /// A decorator that falls back to Stream's own ReadAsync/WriteAsync parks a pool thread in
+        /// the synchronous call for every idle connection, which starved ProxyDivert's pool.
+        /// </summary>
+        [TestMethod]
+        public async Task AsyncCalls_NeverFallBackToTheSynchronousOnes()
+        {
+            Stream chunking = new TlsHandshakeChunkingStream(new AsyncOnlyStream(), 2);
+            Stream preRead = new PreReadStream(new AsyncOnlyStream());
+
+            foreach (Stream stream in new[] { chunking, preRead })
+            {
+                Assert.AreEqual(1, await stream.ReadAsync(new byte[4], 0, 4, CancellationToken.None), stream.GetType().Name);
+                Assert.AreEqual(1, await stream.ReadAsync(new byte[4].AsMemory()), stream.GetType().Name);
+                await stream.WriteAsync(ApplicationData, 0, ApplicationData.Length, CancellationToken.None);
+                await stream.WriteAsync(ApplicationData.AsMemory());
+            }
+        }
+
+        sealed class AsyncOnlyStream : MemoryStream
+        {
+            public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("synchronous Read");
+
+            public override void Write(byte[] buffer, int offset, int count) => throw new InvalidOperationException("synchronous Write");
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => Task.FromResult(1);
+
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => new ValueTask<int>(1);
+
+            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => Task.CompletedTask;
+
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => default;
+        }
+
         sealed class RecordingStream : MemoryStream
         {
             public List<byte[]> Writes { get; } = new List<byte[]>();

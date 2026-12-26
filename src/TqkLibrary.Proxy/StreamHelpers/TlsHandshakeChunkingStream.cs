@@ -68,6 +68,17 @@ namespace TqkLibrary.Proxy.StreamHelpers
         /// <summary>How the ClientHello is broken up.</summary>
         public TlsSplitMode SplitMode => _splitMode;
 
+        // BaseInheritStream overrides only the synchronous Read, and Stream.ReadAsync then runs that
+        // on a pool thread for as long as the peer stays silent: one blocked thread per open
+        // connection, until the pool runs out and every connection of the process stalls.
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => _baseStream.ReadAsync(buffer, offset, count, cancellationToken);
+
+#if NET5_0_OR_GREATER
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => _baseStream.ReadAsync(buffer, cancellationToken);
+#endif
+
         public override void Write(byte[] buffer, int offset, int count)
         {
             if (_passthrough)
